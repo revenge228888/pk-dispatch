@@ -12985,6 +12985,7 @@ function prdCutOpenCat(lotId, ci, idx){
   var c=prdCutCats_(l.bars, function(){ return false; })[ci]; if(!c) return;
   _prdLot=l; _prdCutCat=c.title; _prdCutIds=l.woIds||[]; _prdCutDone=prdCutDoneMap_();
   _prdCutExt={}; (l.ext||[]).forEach(function(k){ _prdCutExt[k]=1; });   // [OFFCUT] ชิ้นจากเศษนอกระบบของล็อตนี้
+  _prdCutDoneAtOpen=JSON.parse(JSON.stringify(_prdCutDone||{}));   // [OFFCUT รอบ 3 · Claude] ชิ้นที่ตัดไว้ก่อนเปิดล็อตนี้ (เช่นจากใบจัดตัดเดิมที่ถูกแทน) — กันหักคลังซ้ำ
   _prdCutBars=(l.bars||[]).filter(function(b){ return b.title===c.title; });
   if(typeof idx==='number') _prdCutIdx=Math.max(0, Math.min(idx, _prdCutBars.length-1));
   else { _prdCutIdx=0; for(var b=0;b<_prdCutBars.length;b++){ if(_prdCutBars[b].pieces.some(function(pc){ return !prdCutIsDone_(pc); })){ _prdCutIdx=b; break; } } }
@@ -13004,7 +13005,7 @@ function prdCutCount_(){ var t=0,dn=0; _prdCutBars.forEach(function(b){ b.pieces
 // ════════ [OFFCUT 28 พ.ย. 2026] ♻ เศษรางตอนตัด (รอบ 1) — ดู gas-src/Code_RailOffcut.gs ════════
 //  ชิ้นที่ช่างกด "ใช้เศษนอกระบบ" ไม่นับในเส้น (key 'wo|key' เก็บในล็อต คอลัมน์ ext) → เศษเส้นยาวขึ้น
 //  กด "ตัดเส้นนี้ครบ" แล้วเศษ ≥ 50 ซม. → ถามเก็บ (ระบบใส่ความยาว ช่างแก้ได้) → ได้เลข ศ-NNN ให้เขียนติดเศษ
-var _prdCutExt={}, _prdExtQ=[], _prdExtT=null, OFFCUT_MIN=50;
+var _prdCutExt={}, _prdExtQ=[], _prdExtT=null, OFFCUT_MIN=50, _prdCutDoneAtOpen={};
 function prdCutExtKey_(pc){ return pc.wo+'|'+pc.key; }
 function prdCutIsExt_(pc){ return !!_prdCutExt[prdCutExtKey_(pc)]; }
 // ความยาวที่ใช้จริงของเส้น (ไม่นับชิ้นจากเศษนอกระบบ) · คำนวณล้วน เทสได้
@@ -13254,21 +13255,31 @@ function prdCutCheckAuto_(){
     if(!setDone[id] && j && !prdIsDone_(j) && !prdSt_(j,'rail')) prdDeptSet(id,'working');
   });
 }
-function prdCutTap(i){ var b=_prdCutBars[_prdCutIdx], pc=b&&b.pieces[i]; if(!pc) return; prdCutMark_(pc, !prdCutIsDone_(pc)); prdRenderCutBar(); prdCutCheckAuto_(); prdCutOffcutUsedIfDone_(b); }
+function prdCutTap(i){ var b=_prdCutBars[_prdCutIdx], pc=b&&b.pieces[i]; if(!pc) return; prdCutMark_(pc, !prdCutIsDone_(pc)); prdRenderCutBar(); prdCutCheckAuto_(); prdCutBarFinished_(b); }
 // [OFFCUT รอบ 2 · ตรวจโดย Claude] ติ๊กทีละชิ้นจนครบเส้นที่มาจากเศษ (ไม่ได้กด "ตัดเส้นนี้ครบ") → ตั้งเศษเป็น "ใช้แล้ว" ด้วย ไม่งั้นค้าง "จอง" ตลอดไป · server เรียกซ้ำได้
-function prdCutOffcutUsedIfDone_(b){
-  if(!_prdLot || !b || !b.offcutId || (_prdLot.barMode||{})[_prdLot.bars.indexOf(b)]==='new') return;
-  if(!b.pieces.every(prdCutIsDone_)) return;
-  prdSave_({action:'pk_offcutUse',lotId:_prdLot.lotId,barIdx:_prdLot.bars.indexOf(b)}).then(function(r){ if(!(r&&r.ok)) toast('⚠ '+((r&&r.error)||'บันทึกใช้เศษไม่สำเร็จ')); }).catch(function(e){ toast('⚠ '+(e.message||e)); });
+function prdCutBarFinished_(b){
+  var lot=_prdLot; if(!lot || !b || lot._barModePending || b.over) return;
+  var idx=lot.bars.indexOf(b); if(idx<0 || !b.pieces.length || !b.pieces.every(prdCutIsDone_) || b.pieces.every(prdCutIsExt_)) return;
+  // [Claude ตรวจ] ต้องมีอย่างน้อย 1 ชิ้นที่ยังไม่ตัดตอนเปิดล็อตนี้ — เส้นที่ตัดครบมาก่อน (ใบจัดตัดใหม่แทนใบเดิม · ติ๊กค้างต่อใบผลิต) ไม่หักซ้ำ
+  if(!b.pieces.some(function(pc){ return !(_prdCutDoneAtOpen[pc.wo] && _prdCutDoneAtOpen[pc.wo][pc.key]); })) return;
+  var offcut=b.offcutId && (lot.barMode||{})[idx]!=='new';
+  var action=offcut?'pk_offcutUse':'pk_cutLotStockUse', key=action+'|'+idx;
+  var pending=lot._barFinishPending||(lot._barFinishPending={}), done=lot._barFinishDone||(lot._barFinishDone={});
+  if((lot.stockUsed||{})[idx] || pending[key] || done[key]) return;
+  pending[key]=true;
+  prdSave_({action:action,lotId:lot.lotId,barIdx:idx}).then(function(r){
+    delete pending[key];
+    if(!(r&&r.ok)){ toast('⚠ '+((r&&r.error)||'บันทึกใช้เศษไม่สำเร็จ')); return; }
+    done[key]=true;
+    if(!offcut && (r.deducted || r.skipped==='already')){ if(!lot.stockUsed) lot.stockUsed={}; lot.stockUsed[idx]=Date.now(); }
+  }).catch(function(e){ delete pending[key]; toast('⚠ '+(e.message||e)); });
 }
 function prdCutGo(dir){ var t=_prdCutIdx+dir; if(t<0||t>=_prdCutBars.length) return; _prdCutIdx=t; prdRenderCutBar(); window.scrollTo(0,0); }
 function prdCutBarDone(){
   if(_prdLot && _prdLot._barModePending){ toast('กำลังบันทึกชนิดเส้น กรุณารอสักครู่'); return; }
   var b=_prdCutBars[_prdCutIdx]; if(!b) return;
   b.pieces.forEach(function(pc){ if(!prdCutIsDone_(pc)) prdCutMark_(pc, true); });
-  if(_prdLot && b.offcutId && (_prdLot.barMode||{})[_prdLot.bars.indexOf(b)]!=='new'){
-    prdSave_({action:'pk_offcutUse',lotId:_prdLot.lotId,barIdx:_prdLot.bars.indexOf(b)}).then(function(r){ if(!(r&&r.ok)) toast('⚠ '+((r&&r.error)||'บันทึกใช้เศษไม่สำเร็จ')); }).catch(function(e){ toast('⚠ '+(e.message||e)); });
-  }
+  prdCutBarFinished_(b);
   var go=function(){ if(_prdCutIdx<_prdCutBars.length-1){ _prdCutIdx++; window.scrollTo(0,0); } prdRenderCutBar(); };
   // [OFFCUT] เศษ ≥ 50 ซม. → ถามเก็บก่อนไปเส้นถัดไป · ทุกชิ้นจากเศษนอกระบบ = ไม่ได้เปิดเส้นนี้ → ไม่ถาม
   //  ตรวจ "ตัดครบทั้งใบ → ตั้งส่วนรางเสร็จ" ทันทีหลังติ๊ก (ไม่รอคำตอบเก็บเศษ — localtest ui-prodrole จับได้ว่าเคยเลื่อนไป)
