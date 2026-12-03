@@ -22340,9 +22340,18 @@ function fuRender(){
 //  ข้อมูล: getMfListFast (worker /mf-list → GAS pk_mfList) · บันทึก: pk_mfUpdate {id, mode: snooze|done|lost|reopen, days, reason, note}
 //  ⚠ ห้ามส่ง key 'action' เป็นโหมด (ชนชื่อ router — บทเรียน fuDone)
 //  ⭐ [28 พ.ย.] แท็บรวม "ติดตามลูกค้า": ขั้น (stage) quote → follow → done/lost · ที่มา (kind) measure/install/quote · เซลล์ใช้ได้ (เห็นงานตัวเอง)
-let _mfItems = [], _mfReasons = [], _mfTab = 'open', _mfSrc = 'all', _mfSel = '', _mfLoading = false;
+// [MFSORT 3 ธ.ค. 2026 เจ้าของสั่ง] แยกต้นทางเป็นปุ่มใหญ่บนสุด: 📏 ตามจากงานวัด (kind measure+install) / 📄 ตามจากใบเสนอ (kind quote) · จำที่เลือกไว้ต่อเครื่อง
+//  เรียงตามวันที่ (วันวัด/วันออกใบ) ใหม่→เก่า · กดหัว "วันที่" สลับ · หมวด "เลยกำหนด" ยังเรียงตามวันครบกำหนด
+let _mfItems = [], _mfReasons = [], _mfTab = 'open', _mfSrc = (function(){ try { const v = localStorage.getItem('pk_mfSrc'); return v === 'measure' || v === 'quote' ? v : 'all'; } catch(e){ return 'all'; } })(), _mfSel = '', _mfLoading = false, _mfSortAsc = false;
 const MF_ST = { quote:['รอทำใบเสนอ','#E3ECFB','#1F4FB8'], follow:['รอตามผล','#FFF1D1','#7A4A00'], wait:['รอตามผล','#FFF1D1','#7A4A00'], done:['ปิดงานแล้ว','#DDF1E4','#145C33'], lost:['ไม่ได้งาน','#E6E8EB','#3F4752'] };
-const MF_SRC = { measure:['งานวัด','#EAF0FC','#1F4FB8'], install:['ติดตั้ง · นับเป็นวัด','#F3E8FD','#6B2FA8'], quote:['ใบเสนอไม่มีงานวัด','#FDEBDD','#8A3B00'] };
+const MF_SRC = { measure:['📏 งานวัด','#EAF0FC','#1F4FB8'], install:['📏 ติดตั้ง · นับเป็นวัด','#EAF0FC','#1F4FB8'], quote:['📄 ใบเสนอ','#FDEBDD','#8A3B00'] };
+function mfSrcOf_(it){ return it.kind === 'quote' ? 'quote' : 'measure'; }   // install (ติดตั้งนับเป็นวัด) = ฝั่งงานวัด
+function mfSortRows_(rows){
+  if (_mfTab === 'od') return rows.slice().sort(function(a, b){ return (a.dueAt || 0) - (b.dueAt || 0); });
+  const dir = _mfSortAsc ? 1 : -1;
+  return rows.slice().sort(function(a, b){ const c = String(a.date || '').localeCompare(String(b.date || '')); return c ? c * dir : String(a.id).localeCompare(String(b.id)) * dir; });
+}
+function mfToggleSort(){ _mfSortAsc = !_mfSortAsc; mfRender(); }
 function mfStage_(it){ return it.stage || (it.status === 'wait' ? 'follow' : it.status); }
 function mfSrcTag_(it){ const s = MF_SRC[it.kind] || MF_SRC.measure; return '<span style="font-size:11px;padding:1px 7px;border-radius:6px;background:' + s[1] + ';color:' + s[2] + ';">' + s[0] + '</span>'; }
 function mfDocs_(it){ const d = function(on, t){ return '<span style="font-size:11px;padding:1px 6px;border-radius:6px;border:1px solid ' + (on ? '#8FCBA6;background:#E5F5EB;color:#145C33' : 'var(--bdr);color:var(--mu)') + ';">' + t + '</span>'; };
@@ -22370,7 +22379,7 @@ async function mfLoad(force){
   finally { _mfLoading = false; }
 }
 function mfSetTab(t){ _mfTab = t; _mfChecked = {}; mfRender(); }   // เปลี่ยนหมวด = ล้างที่เลือก (กันกดใส่งานที่มองไม่เห็น)
-function mfSetSrc(s){ _mfSrc = s; _mfChecked = {}; mfRender(); }
+function mfSetSrc(s){ _mfSrc = s; _mfChecked = {}; try { localStorage.setItem('pk_mfSrc', s); } catch(e){} mfRender(); }
 // เนื้อหาแท็บ (ใช้ทั้งเมนูออฟฟิศ #tabMf และเมนูเซลล์ #sTabMf — เปิดได้ทีละหน้า id จึงไม่ชน)
 function mfTabHtml_(){
   return '<div class="section-pad">'
@@ -22382,6 +22391,7 @@ function mfTabHtml_(){
     +     '<input id="mfQ" class="fi" type="search" placeholder="ค้นชื่อ / เบอร์ / รหัสงาน / เลข QT" oninput="mfRender()" style="width:220px;">'
     +     '<button class="btn btn-g btn-sm" id="mfMultiBtn" onclick="mfMultiToggle()">☑ เลือกหลายงาน</button>'
     +     '<button class="btn btn-g btn-sm" onclick="mfLoad(true)">↻ โหลดใหม่</button></div></div>'
+    + '<div id="mfSrcBar" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px;margin-bottom:10px;"></div>'
     + '<div id="mfSum"></div><div id="mfTabs" style="display:flex;gap:6px;flex-wrap:wrap;margin:12px 0;align-items:center;"></div>'
     + '<div id="mfList"><div class="loading-row">กำลังโหลด...</div></div>'   // [28 พ.ย.] แผงรายละเอียดย้ายไปหน้าต่างกลางจอ (mfModalOpen_) — เจ้าของขอ: งานแถวล่างไม่ต้องเลื่อนขึ้น
     + '</div>';
@@ -22425,7 +22435,7 @@ function mfBulkBar_(visibleIds){
   // คงค่าที่กรอกไว้ (ติ๊กเพิ่ม = วาดตารางใหม่)
   const pv = function(id, d){ const el = document.getElementById(id); return el ? String(el.value) : d; };
   const pNote = pv('mfBulkNote', ''), pDays = pv('mfBulkDays', '3'), pReason = pv('mfBulkReason', '');
-  const dOpt = ['2','3','7','14'].map(function(v){ return '<option value="' + v + '"' + (v === pDays ? ' selected' : '') + '>อีก ' + v + ' วัน</option>'; }).join('');
+  const dOpt = ['2','3','7','14','30'].map(function(v){ return '<option value="' + v + '"' + (v === pDays ? ' selected' : '') + '>อีก ' + v + ' วัน</option>'; }).join('');
   return '<div class="card" style="padding:10px 12px;margin-bottom:10px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;position:sticky;top:0;z-index:2;">'
     + '<b style="font-size:14px;">เลือก ' + n + ' งาน</b>'
     + '<button class="btn btn-g btn-sm" onclick=\'mfCheckAll(' + JSON.stringify(pickable).replace(/'/g, '&#39;') + ',' + (allOn ? 'false' : 'true') + ')\'>' + (allOn ? 'ไม่เลือกทั้งหมด' : 'เลือกทั้งหมดในหมวดนี้ (' + pickable.length + ')') + '</button>'
@@ -22433,6 +22443,7 @@ function mfBulkBar_(visibleIds){
     + '<input id="mfBulkNote" class="fi" maxlength="300" placeholder="หมายเหตุ (ไม่บังคับ)" style="width:170px;" value="' + escAttr(pNote) + '">'
     + '<select id="mfBulkDays" class="fi" style="width:auto;">' + dOpt + '</select>'
     + '<button style="' + b + 'border:1px solid #E8C36A;background:#FFF6E0;color:#7A4A00;" onclick="mfBulkAct(\'snooze\')">ตามแล้ว รอต่อ</button>'
+    + '<button style="' + b + 'border:1px solid #9DB8EA;background:#EEF3FC;color:#1F4FB8;" onclick="mfBulkAct(\'postpone\')">⏸ ลูกค้าเลื่อน</button>'
     + '<button style="' + b + 'border:1px solid #8FCBA6;background:#E5F5EB;color:#145C33;" onclick="mfBulkAct(\'done\')">ปิดงานแล้ว</button>'
     + '<select id="mfBulkReason" class="fi" style="width:auto;"><option value="">เหตุผลไม่ได้งาน…</option>' + _mfReasons.map(function(r){ return '<option' + (r === pReason ? ' selected' : '') + '>' + escHtml(r) + '</option>'; }).join('') + '</select>'
     + '<button style="' + b + 'border:1px solid #C3C8CF;background:#EEF0F2;color:#3F4752;" onclick="mfBulkAct(\'lost\')">ไม่ได้งาน</button>'
@@ -22445,7 +22456,7 @@ async function mfBulkAct(mode){
   const days = Number((document.getElementById('mfBulkDays') || {}).value) || 3;
   const reason = String((document.getElementById('mfBulkReason') || {}).value || '');
   if (mode === 'lost' && !reason) { toast('เลือกเหตุผลที่ไม่ได้งานก่อน'); return; }
-  const lbl = mode === 'snooze' ? 'ตามแล้ว รอต่อ ' + days + ' วัน' : mode === 'done' ? 'ปิดงานแล้ว' : mode === 'lost' ? 'ไม่ได้งาน — ' + reason
+  const lbl = mode === 'snooze' ? 'ตามแล้ว รอต่อ ' + days + ' วัน' : mode === 'postpone' ? 'ลูกค้าเลื่อน — ตามอีก ' + days + ' วัน' : mode === 'done' ? 'ปิดงานแล้ว' : mode === 'lost' ? 'ไม่ได้งาน — ' + reason
     : mode === 'skipq' ? 'ข้ามขั้นใบเสนอ → ไปตามผล' : 'ยกเลิกสถานะ กลับไปรอตาม';
   if (!confirm('เปลี่ยน ' + ids.length + ' งานเป็น: ' + lbl + '?')) return;
   try {
@@ -22458,7 +22469,19 @@ async function mfBulkAct(mode){
 }
 function mfRender(){
   const host = document.getElementById('mfList'); if (!host) return;
-  const src = _mfItems.filter(function(it){ return _mfSrc === 'all' || it.kind === _mfSrc; });
+  const src = _mfItems.filter(function(it){ return _mfSrc === 'all' || mfSrcOf_(it) === _mfSrc; });
+  // [MFSORT] ปุ่มใหญ่แยกต้นทาง · ตัวเลข = งานที่ต้องทำ (รอตาม) + เลยกำหนด
+  const sc = { all:{ n:0, od:0 }, measure:{ n:0, od:0 }, quote:{ n:0, od:0 } };
+  _mfItems.forEach(function(it){ if (it.status !== 'wait') return; const k = mfSrcOf_(it); sc[k].n++; sc.all.n++; if (it.overdue) { sc[k].od++; sc.all.od++; } });
+  const srcBar = document.getElementById('mfSrcBar');
+  if (srcBar) srcBar.innerHTML = [['measure','📏 ตามจากงานวัด','เข้าวัดหน้างานแล้ว','#1F4FB8'],['quote','📄 ตามจากใบเสนอ','ออกใบเสนอ ไม่มีงานวัด','#8A3B00'],['all','ทั้งหมด','ทั้ง 2 ทาง','var(--tx)']].map(function(s){
+    const on = _mfSrc === s[0];
+    return '<button type="button" onclick="mfSetSrc(\'' + s[0] + '\')" aria-pressed="' + on + '" style="text-align:left;cursor:pointer;padding:10px 14px;min-height:56px;border-radius:12px;font:inherit;color:inherit;'
+      + 'border:' + (on ? '2px solid ' + s[3] : '1px solid var(--bdr)') + ';background:' + (on ? 'rgba(36,87,197,.07)' : 'var(--card,transparent)') + ';">'
+      + '<div style="display:flex;align-items:baseline;justify-content:space-between;gap:8px;"><span style="font-size:15.5px;font-weight:800;color:' + s[3] + ';">' + s[1] + '</span>'
+      + '<span style="font-size:13px;font-weight:700;">ต้องทำ ' + sc[s[0]].n + (sc[s[0]].od ? ' · <span style="color:var(--rd);">เลย ' + sc[s[0]].od + '</span>' : '') + '</span></div>'
+      + '<div style="font-size:11.5px;color:var(--mu);">' + s[2] + '</div></button>';
+  }).join('');
   const c = { all:src.length, open:0, od:0, quote:0, follow:0, done:0, lost:0 }, odS = { quote:0, follow:0 }, odAll = { n:0 };
   src.forEach(function(it){ const s = mfStage_(it); c[s] = (c[s] || 0) + 1; if (it.status === 'wait') { c.open++; if (it.overdue) { c.od++; odS[s] = (odS[s] || 0) + 1; } } });
   _mfItems.forEach(function(it){ if (it.status === 'wait' && it.overdue) odAll.n++; });
@@ -22476,23 +22499,24 @@ function mfRender(){
   const chip = function(on, click, txt){ return '<button class="quo-subtab' + (on ? ' on' : '') + '" onclick="' + click + '">' + txt + '</button>'; };
   const tb = document.getElementById('mfTabs');
   if (tb) tb.innerHTML = chip(_mfTab === 'open', "mfSetTab('open')", 'ต้องทำ · ' + c.open) + chip(_mfTab === 'od', "mfSetTab('od')", '<span style="color:var(--rd);">เลยกำหนด · ' + c.od + '</span>') + chip(_mfTab === 'all', "mfSetTab('all')", 'ทั้งหมด · ' + c.all)
-    + '<span style="flex:1;"></span><span style="font-size:12.5px;color:var(--mu);">ที่มา:</span>'
-    + [['all','ทั้งหมด'],['measure','งานวัด'],['install','ติดตั้ง · นับเป็นวัด'],['quote','ใบเสนอไม่มีงานวัด']].map(function(s){ return chip(_mfSrc === s[0], "mfSetSrc('" + s[0] + "')", s[1]); }).join('');
+    + '<span style="flex:1;"></span><span style="font-size:12.5px;color:var(--mu);">' + (_mfTab === 'od' ? 'เรียงตามวันครบกำหนด' : 'เรียงตามวันที่ ' + (_mfSortAsc ? 'เก่า → ใหม่' : 'ใหม่ → เก่า')) + '</span>'
+    + (_mfTab === 'od' ? '' : chip(false, 'mfToggleSort()', '⇅ สลับ'));
   const badge = document.getElementById('mfBadge'); if (badge) { badge.textContent = odAll.n ? String(odAll.n) : ''; badge.style.display = odAll.n ? '' : 'none'; }
   const q = String((document.getElementById('mfQ') || {}).value || '').trim().toLowerCase(), qd = q.replace(/\D/g, '');
-  const rows = src.filter(function(it){
+  const rows = mfSortRows_(src.filter(function(it){
     const s = mfStage_(it);
     if (_mfTab === 'od' ? !(it.status === 'wait' && it.overdue) : _mfTab === 'open' ? it.status !== 'wait' : (_mfTab !== 'all' && s !== _mfTab)) return false;
     if (!q) return true;
     return (it.name + ' ' + it.id + ' ' + it.address + ' ' + (it.quoteNo || '')).toLowerCase().indexOf(q) >= 0 || (qd.length >= 3 && String(it.phone).indexOf(qd) >= 0);
-  });
+  }));
   if (!rows.length) { host.innerHTML = '<div class="empty-section">' + (_mfItems.length ? 'ไม่มีงานในหมวดนี้' : '✅ ยังไม่มีลูกค้าที่ต้องติดตาม') + '</div>'; mfPanel_(); return; }
   const th = 'padding:10px 8px;font-weight:700;font-size:12.5px;color:var(--mu);text-align:left;white-space:nowrap;';
   const td = 'padding:10px 8px;vertical-align:top;border-top:1px solid var(--bdr);';
   host.innerHTML = (_mfMulti ? mfBulkBar_(rows.map(function(x){ return x.id; })) : '')
     + '<div class="card" style="padding:0;overflow-x:auto;"><table style="width:100%;border-collapse:collapse;font-size:13.5px;min-width:820px;"><thead><tr>'
     + (_mfMulti ? '<th style="' + th + 'width:34px;"></th>' : '')
-    + ['วันที่','ลูกค้า / ที่มา','คนวัด / คนขาย','เอกสาร','ขั้น','ตามล่าสุด / ครบกำหนด','หมายเหตุ / เหตุผล'].map(function(h){ return '<th style="' + th + '">' + h + '</th>'; }).join('')
+    + (_mfTab === 'od' ? '<th style="' + th + '">วันที่</th>' : '<th style="' + th + 'cursor:pointer;" onclick="mfToggleSort()" title="กดเพื่อสลับลำดับ">วันที่ ' + (_mfSortAsc ? '▲' : '▼') + '</th>')
+    + ['ลูกค้า / ที่มา','คนวัด / คนขาย','เอกสาร','ขั้น','ตามล่าสุด / ครบกำหนด','หมายเหตุ / เหตุผล'].map(function(h){ return '<th style="' + th + '">' + h + '</th>'; }).join('')
     + '</tr></thead><tbody>' + rows.map(function(it){
       const due = mfDue_(it), sel = it.id === _mfSel, st = mfStage_(it);
       const kind = mfSrcTag_(it);
@@ -22545,9 +22569,10 @@ function mfPanel_(){
       (st === 'quote' ? '<div style="font-size:12.5px;font-weight:700;margin-bottom:4px;">หรือบันทึกผลเลย</div>' : '')
       + '<label style="display:block;font-size:12.5px;color:var(--mu);">ผลการโทร / คุยกับลูกค้า (ไม่บังคับ)'
       + '<textarea id="mfNote" class="fi" rows="2" maxlength="300" placeholder="เช่น ลูกค้าขอคิดอีก 2-3 วัน" style="width:100%;box-sizing:border-box;margin-top:4px;"></textarea></label>'
-      + '<div style="display:flex;align-items:center;gap:6px;margin:8px 0;font-size:12.5px;color:var(--mu);">ตามครั้งถัดไปอีก <select id="mfDays" class="fi" style="width:auto;"><option value="2">2 วัน</option><option value="3" selected>3 วัน</option><option value="7">7 วัน</option><option value="14">14 วัน</option></select></div>'
-      + '<div style="display:flex;gap:6px;">'
+      + '<div style="display:flex;align-items:center;gap:6px;margin:8px 0;font-size:12.5px;color:var(--mu);">ตามครั้งถัดไปอีก <select id="mfDays" class="fi" style="width:auto;"><option value="2">2 วัน</option><option value="3" selected>3 วัน</option><option value="7">7 วัน</option><option value="14">14 วัน</option><option value="30">30 วัน</option></select></div>'
+      + '<div style="display:flex;gap:6px;flex-wrap:wrap;">'
       + '<button style="' + btn + 'border:1px solid #E8C36A;background:#FFF6E0;color:#7A4A00;" onclick="mfAct(\'snooze\')">ตามแล้ว รอต่อ</button>'
+      + '<button style="' + btn + 'border:1px solid #9DB8EA;background:#EEF3FC;color:#1F4FB8;" onclick="mfAct(\'postpone\')" title="ยังรอตาม ไม่นับเป็นไม่ได้งาน">⏸ ลูกค้าเลื่อน</button>'
       + '<button style="' + btn + 'border:1px solid #8FCBA6;background:#E5F5EB;color:#145C33;" onclick="mfAct(\'done\')">ปิดงานแล้ว</button>'
       + '<button style="' + btn + 'border:1px solid #C3C8CF;background:#EEF0F2;color:#3F4752;" onclick="mfAct(\'lost\')">ไม่ได้งาน</button></div>'
       + '<label style="display:block;font-size:12.5px;color:var(--mu);margin-top:8px;">เหตุผลที่ไม่ได้งาน (ต้องเลือกถ้ากด "ไม่ได้งาน")'
@@ -22561,7 +22586,7 @@ async function mfAct(mode){
   const days = Number((document.getElementById('mfDays') || {}).value) || 3;
   const reason = String((document.getElementById('mfReason') || {}).value || '');
   if (mode === 'lost' && !reason) { toast('เลือกเหตุผลที่ไม่ได้งานก่อน'); return; }
-  const ask = mode === 'snooze' ? 'ตามแล้ว — เตือนอีกครั้งใน ' + days + ' วัน?' : mode === 'done' ? 'ปิดงานแล้ว (ได้งาน)?' : mode === 'lost' ? 'ไม่ได้งาน — ' + reason + '?'
+  const ask = mode === 'snooze' ? 'ตามแล้ว — เตือนอีกครั้งใน ' + days + ' วัน?' : mode === 'postpone' ? 'ลูกค้าเลื่อน / ยังไม่พร้อม — ยังรอตาม เตือนอีกครั้งใน ' + days + ' วัน?' : mode === 'done' ? 'ปิดงานแล้ว (ได้งาน)?' : mode === 'lost' ? 'ไม่ได้งาน — ' + reason + '?'
     : mode === 'skipq' ? 'ข้ามขั้นใบเสนอ → ไปขั้นตามผล?' : mode === 'unskipq' ? 'กลับไปขั้นทำใบเสนอ?' : 'ยกเลิกสถานะ กลับไปรอตาม?';
   if (!confirm(it.name + ' · ' + it.id + '\n' + ask)) return;
   try {
