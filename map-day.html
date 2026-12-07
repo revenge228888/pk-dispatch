@@ -228,6 +228,7 @@
     function qmmGroupJobs(jobs, zones){
       const byTeam = {}, unassigned = [], approx = [], noCoords = [];
       (jobs || []).forEach(j => {
+        if (String(j.team).trim() === 'รับเอง' || /\[pickup\]/.test(String(j.note || ''))) return;
         const g = qmmJobGeo(j);
         if (!g) {
           const zg = qmmZoneGuess(j.address, zones || []);
