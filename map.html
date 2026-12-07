@@ -595,6 +595,7 @@ async function loadDay(){
       continue;
     }
     for (const j of (r.jobs || [])){
+      if (String(j.team).trim() === 'รับเอง' || /\[pickup\]/.test(String(j.note || ''))) continue;
       const job = Object.assign({}, j, { kind, team: j.team || '(ไม่ระบุทีม)' });
       const g = jobGeo(job);
       if (g){ job.glat = g.lat; job.glng = g.lng; job.gsrc = g.src; }
@@ -1745,7 +1746,7 @@ async function simLoadMeasures(){
     const simResult = await api('/measure-jobs', { team:'', date:simDate });
     if (simToken !== S.simLoadToken) return;
     if (!simResult || !simResult.ok) throw new Error((simResult && simResult.error) || 'โหลดงานวัดไม่สำเร็จ');
-    S.simRows = (simResult.jobs || []).map(simJob => {
+    S.simRows = (simResult.jobs || []).filter(j => !(String(j.team).trim() === 'รับเอง' || /\[pickup\]/.test(String(j.note || '')))).map(simJob => {
       const simExisting = S.sims.find(sim => sim.sourceId === String(simJob.id));
       return { id:simExisting ? simExisting.id : 'sim:' + (++S.simSerial), job:simJob,
         selected:!!simExisting, score:simExisting ? simExisting.score : '', glass:simExisting ? simExisting.glass : false,
@@ -2038,7 +2039,7 @@ function simFetchDay(simYmd){
       S.simDayQueue.push({ resolve:simResolve, run:async () => {
         const simResult = await api('/install-jobs', { team:'', date:simYmd });
         if (!simResult || !simResult.ok) return null;
-        return (simResult.jobs || []).map(simJob => {
+        return (simResult.jobs || []).filter(j => !(String(j.team).trim() === 'รับเอง' || /\[pickup\]/.test(String(j.note || '')))).map(simJob => {
           const simCopy = Object.assign({}, simJob, { kind:'install', team:simJob.team || '(ไม่ระบุทีม)' });
           const simGeo = jobGeo(simCopy);
           if (simGeo){ simCopy.glat = simGeo.lat; simCopy.glng = simGeo.lng; simCopy.gsrc = simGeo.src; }
