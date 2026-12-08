@@ -2193,6 +2193,7 @@ function renderOfficeShell(){
           <div style="display:flex;gap:8px;">
             <button class="quo-subtab on" id="dashModeInstall" onclick="dashSetMode('install')">📅 ติดตั้ง</button>
             <button class="quo-subtab" id="dashModeMeasure" onclick="dashSetMode('measure')">📏 วัดงาน</button>
+            <button class="quo-subtab" id="dashModePickup" onclick="dashSetMode('pickup')">📦 รับของ</button>
           </div>
         </div>
         <div id="dashInstallView">
@@ -2567,8 +2568,7 @@ function renderOfficeShell(){
 
           <div id="pkuFields" style="display:none;margin:12px 0;">
             <div class="fg" style="margin-bottom:10px;"><label class="fl" for="pkuSlot">ช่วงเวลารับของ <span style="color:var(--rd)">*</span></label><select class="fi" id="pkuSlot"><option value="">เลือกช่วงเวลา</option><option>เช้า</option><option>บ่าย</option></select></div>
-            <div class="fg" style="margin-bottom:6px;"><label class="fl" for="pkuSearch">เลือกใบผลิต (1-10 ใบ) <span style="color:var(--rd)">*</span></label><input class="fi" id="pkuSearch" placeholder="ค้นชื่อลูกค้า / เลข WO" oninput="pkuLoadOrders()"></div>
-            <div id="pkuChosen" style="font-size:12.5px;font-weight:700;margin:6px 0;"></div><div id="pkuOrders" style="max-height:280px;overflow:auto;border:1px solid var(--bdr);border-radius:10px;font-size:13.5px;"></div>
+            <div style="font-size:12px;color:var(--mu);margin-bottom:6px;">ใบผลิตไม่ต้องผูกตอนนี้ — ผูกตอนออกใบผลิต ที่ช่อง "งานในคิว" (นัดรับจะขึ้นเป็น 📦 รับเอง ให้เลือก)</div>
             <button class="btn btn-g" style="margin-top:10px;" onclick="pkuSubmit(true)">🏃 มารับวันนี้ (ไม่มีนัด)</button>
           </div>
           <!-- RAW MODE (พิมพ์แบบ LINE) -->
@@ -5751,7 +5751,8 @@ const PKU_TEAM = 'รับเอง';
 function pkuIsPickupRow_(r) {
   return String(r.team).trim() === 'รับเอง' || /\[pickup\]/.test(String(r.note || ''));
 }
-let pkuOrders = [], pkuSelected = new Map(), pkuLoadToken = 0, pkuBusy = false;
+// [PICKUP 8 ธ.ค. 2026 เจ้าของสั่ง] ลงนัดรับไม่ต้องผูกใบผลิต → ไม่มีตัวเลือกใบผลิตในฟอร์ม (ผูกตอนออกใบผลิต ช่อง "งานในคิว")
+let pkuBusy = false;
 let pkuReadyCache = {}, pkuCurrent = null, pkuSlip = '', pkuSlipLoading = false;
 function pkuMode(){
   const on = _bkType === 'pickup';
@@ -5760,32 +5761,7 @@ function pkuMode(){
   document.getElementById('bkModeRaw').disabled = on;
   ['bkAddress','bkScorePicker','bkScore','bkTeam'].forEach(id => document.getElementById(id).closest('.fg').style.display = on ? 'none' : '');
   document.getElementById('bkSuggest').parentElement.style.display = on ? 'none' : '';
-  if (on) { setBookingMode('form'); pkuLoadOrders(); }
-}
-async function pkuLoadOrders(){
-  const token = ++pkuLoadToken, el = document.getElementById('pkuOrders');
-  el.textContent = 'กำลังโหลดใบผลิต...';
-  try {
-    const r = await getProdListFast({limit:500, search:document.getElementById('pkuSearch').value.trim()});
-    if (token !== pkuLoadToken) return;
-    if (!r || !r.ok) throw Error((r && r.error) || 'โหลดไม่สำเร็จ');
-    pkuOrders = (r.orders || []).filter(w => !w.deletedAt);
-    pkuRenderOrders();
-  } catch(e) { if (token === pkuLoadToken) el.textContent = e.message; }
-}
-function pkuRenderOrders(){
-  const el = document.getElementById('pkuOrders'); if (!el) return;
-  el.innerHTML = pkuOrders.map((w,i) => '<label style="display:block;padding:7px;border-bottom:1px solid var(--bdr)"><input type="checkbox" '+(pkuSelected.has(w.woId)?'checked':'')+' onchange="pkuSelect('+i+',this.checked)"> '+escHtml(w.woId)+' · '+escHtml(w.customerName)+'<br><small style="color:'+(w.prodStatus==='ผลิตเสร็จแล้ว'?'var(--grn)':'var(--mu)')+'">'+escHtml(w.prodStatus||'ไม่ทราบสถานะ')+' · วันติดตั้ง '+escHtml(w.installDate||'-')+' · '+fslSetsOf_(w)+' ชุด</small></label>').join('') || 'ไม่พบใบผลิต';
-  document.getElementById('pkuChosen').textContent = 'เลือกแล้ว '+pkuSelected.size+'/10: '+[...pkuSelected.keys()].join(', ');
-}
-function pkuSelect(i,on){
-  const w = pkuOrders[i]; if (!w) return;
-  const old = 'รับเอง: '+[...pkuSelected.keys()].join(', ');
-  if (on && !pkuSelected.has(w.woId) && pkuSelected.size >= 10) { toast('เลือกได้ไม่เกิน 10 ใบ'); pkuRenderOrders(); return; }
-  if (on) pkuSelected.set(w.woId,w); else pkuSelected.delete(w.woId);
-  const job = document.getElementById('bkJob');
-  if (!job.value.trim() || job.value === old) job.value = 'รับเอง: '+[...pkuSelected.keys()].join(', ');
-  pkuRenderOrders();
+  if (on) setBookingMode('form');
 }
 async function pkuSubmit(walkin){
   if (pkuBusy) return;
@@ -5795,8 +5771,8 @@ async function pkuSubmit(walkin){
     document.getElementById('bkDate').value = pkTodayStr_(); updateDateDisplay(document.getElementById('bkDate'));
     document.getElementById('pkuSlot').value = now.getHours()<12?'เช้า':'บ่าย';
   }
-  const body = {type:'pickup',date:val('bkDate'),customer:val('bkCustomer'),address:'',phone:val('bkPhone'),job:val('bkJob'),amount:val('bkAmount'),ref:val('bkRef'),slot:val('pkuSlot'),wos:[...pkuSelected.keys()],walkin:!!walkin,action:'pk_addBooking'};
-  if (!body.date || !body.customer || !body.slot || !body.wos.length) { toast('กรอกวันที่ ลูกค้า ช่วงเวลา และเลือกใบผลิตอย่างน้อย 1 ใบ'); return; }
+  const body = {type:'pickup',date:val('bkDate'),customer:val('bkCustomer'),address:'',phone:val('bkPhone'),job:val('bkJob'),amount:val('bkAmount'),ref:val('bkRef'),slot:val('pkuSlot'),wos:[],walkin:!!walkin,action:'pk_addBooking'};
+  if (!body.date || !body.customer || !body.slot) { toast('กรอกวันที่ ลูกค้า และช่วงเวลา'); return; }
   pkuBusy = true; showLoad('กำลังบันทึก...');
   try {
     const r = await call(body);
@@ -5810,9 +5786,7 @@ async function pkuSubmit(walkin){
   finally { hideLoad(); pkuBusy = false; }
 }
 function pkuReset(){
-  pkuSelected.clear();
   const slot=document.getElementById('pkuSlot'); if(slot) slot.value='';
-  pkuRenderOrders();
 }
 function pkuWos(j){
   const m=String(j.note||'').match(/\[wo:([^\]]+)\]/);
@@ -5820,11 +5794,11 @@ function pkuWos(j){
 }
 function pkuCard(j){
   const slot=(String(j.note||'').match(/\[slot:([^\]]+)\]/)||[])[1]||'-';
-  return '<div class="dteam" role="button" tabindex="0" style="background:rgba(128,90,190,.09)" onclick="dashJobOpen(\''+escAttr(j.id)+'\',\'install\')" onkeydown="dashJobKey_(event,\''+escAttr(j.id)+'\',\'install\')"><b>📦 '+escHtml(slot)+' · '+escHtml(j.name)+'</b><div>'+escHtml(pkuWos(j).join(', '))+(Number(j.amount)?' · ฿'+fmt(j.amount):'')+'</div><span data-pku-ready="'+escAttr(j.id)+'">'+(j.status==='done'?'✅ รับแล้ว':'⚪ กำลังตรวจของ')+'</span></div>';
+  return '<div class="dteam" role="button" tabindex="0" style="background:rgba(128,90,190,.09)" onclick="dashJobOpen(\''+escAttr(j.id)+'\',\'install\')" onkeydown="dashJobKey_(event,\''+escAttr(j.id)+'\',\'install\')"><b>📦 '+escHtml(slot)+' · '+escHtml(j.name)+'</b><div>'+[escHtml(pkuWos(j).join(', ')),(Number(j.amount)?'฿'+fmt(j.amount):'')].filter(Boolean).join(' · ')+'</div><span data-pku-ready="'+escAttr(j.id)+'">'+(j.status==='done'?'✅ รับแล้ว':'⚪ กำลังตรวจของ')+'</span></div>';
 }
 async function pkuReady(j){
   if(j.status==='done') return '✅ รับแล้ว';
-  const wos=pkuWos(j); if(!wos.length) return '⚪ ไม่ทราบ';
+  const wos=pkuWos(j); if(!wos.length) return '⚪ ยังไม่ผูกใบผลิต';
   const key=JSON.stringify([j.date,j.name,j.note]);
   let entry=pkuReadyCache[j.id];
   if(!entry || entry.key!==key || Date.now()-entry.at>60000){
@@ -6338,6 +6312,13 @@ async function getFillSlotDataFast(from,to){
   }
   const _g = await call({ action:'pk_fillSlotData', from:from, to:to }); _markJobSource('gas'); return _g;
 }
+// [PICKUP 8 ธ.ค. 2026] ข้อมูลชุดนี้ส่งนัดรับแยกมาใน r.pickups: หางานแทนไม่ใช้นัดรับเป็นช่อง และไม่เสนอใบผลิตที่ผูกนัดรับแล้ว (ลูกค้ามารับเอง)
+function pkuFslHidePicked_(r){
+  if(!r || !Array.isArray(r.jobs)) return r;
+  const picked={}; (r.pickups||[]).forEach(function(p){ (p.wos||[]).forEach(function(w){ picked[w]=1; }); });
+  r.jobs=r.jobs.filter(function(j){ return !picked[j.woId]; });
+  return r;
+}
 let _fsl = null;   // { data, date, team, postponedId, days, pick:{id, sel:[]}, showLate }
 function fslToday_(){ const t=new Date(); return t.getFullYear()+'-'+String(t.getMonth()+1).padStart(2,'0')+'-'+String(t.getDate()).padStart(2,'0'); }
 function fslThai_(ymd){ if(!ymd) return '-'; const p=ymd.split('-'); return Number(p[2])+'/'+Number(p[1])+'/'+String(Number(p[0])+543).slice(2); }
@@ -6360,7 +6341,7 @@ async function fslLoad(){
   box.innerHTML='<div class="loading-row">⏳ กำลังโหลดคิวและใบผลิต...</div>';
   try{
     const win=fslWindow_(date,days);
-    const r=await getFillSlotDataFast(date, win[win.length-1]);
+    const r=pkuFslHidePicked_(await getFillSlotDataFast(date, win[win.length-1]));
     if(!r || !r.ok) throw new Error((r && r.error) || 'โหลดไม่สำเร็จ');
     const pre=_fslPreset && _fslPreset.date===date ? _fslPreset : null; _fslPreset=null;
     let keepTeam=_fsl && _fsl.date===date ? _fsl.team : '', keepPp=_fsl && _fsl.date===date ? _fsl.postponedId : '';
@@ -10982,7 +10963,7 @@ function dashCalRender(){
   }
   dates.forEach(ds => {
     if(!ds){ html+='<div></div>'; return; }
-    const x=ds.split('-'), d=Number(x[2]), dow=new Date(Number(x[0]),Number(x[1])-1,d).getDay(), all=byDay[ds]||[], pickups=all.filter(pkuIsPickupRow_), js=all.filter(j=>!pkuIsPickupRow_(j)), wk=(dow===0||dow===6);
+    const x=ds.split('-'), d=Number(x[2]), dow=new Date(Number(x[0]),Number(x[1])-1,d).getDay(), all=byDay[ds]||[], js=pkuDashJobs_(all), pkm=_dashMode==='pickup', wk=(dow===0||dow===6);
     let st='min-height:'+(_dashCalSpan==='week'?'82':'70')+'px;background:'+(wk?'var(--acc-t)':'var(--surf)')+';border:1px solid var(--bdr);border-radius:var(--r-md);padding:6px 7px;cursor:pointer;display:grid;grid-template-rows:auto 6px auto;gap:7px;';
     if (ds===_dashCalSel) st += 'border-color:var(--acc);background:var(--acc-t);';
     if (_dashCmpMode){
@@ -10991,9 +10972,9 @@ function dashCalRender(){
     }
     const dayNum=pkDayNumHtml_(d, ds===today, !!_dayNotes[ds]);   // มีหมายเหตุ → วงกลมแดงรอบเลขวันที่ (28 ต.ค. 2026)
     html+='<div class="pkcal-cell" role="button" tabindex="0" onclick="dashCalPick(\''+ds+'\')" onkeydown="if(event.key===\'Enter\'||event.key===\' \'){event.preventDefault();dashCalPick(\''+ds+'\')}" style="'+st+'">'
-      +'<div class="pkcal-top" style="display:flex;align-items:center;justify-content:space-between;font-size:12px;">'+(_dashCalSpan==='week'?'<span style="color:var(--mu);font-weight:700;">'+PK_DASH_DOW[dow]+'</span>':'')+dayNum+(pickups.length?'<span>📦'+pickups.length+'</span>':'')+(js.length?'<span class="badge bp">'+js.length+'<span class="pkcal-unit"> งาน</span></span>':'')+'</div>'
+      +'<div class="pkcal-top" style="display:flex;align-items:center;justify-content:space-between;font-size:12px;">'+(_dashCalSpan==='week'?'<span style="color:var(--mu);font-weight:700;">'+PK_DASH_DOW[dow]+'</span>':'')+dayNum+(js.length?'<span class="badge bp">'+(pkm?'📦 ':'')+js.length+'<span class="pkcal-unit">'+(pkm?' นัด':' งาน')+'</span></span>':'')+'</div>'
       +pkDashStatusBar_(js,6)
-      +'<div class="pkcal-bot" style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--mu);"><span>'+(js.length?'★ '+pkDashSumScore_(js):'')+'</span><span>'+(_dayNotes[ds]?'📝':'')+'</span></div></div>';
+      +'<div class="pkcal-bot" style="display:flex;align-items:center;justify-content:space-between;font-size:11px;color:var(--mu);"><span>'+(js.length&&!pkm?'★ '+pkDashSumScore_(js):'')+'</span><span>'+(_dayNotes[ds]?'📝':'')+'</span></div></div>';
   });
   html += '</div>';
   grid.innerHTML = html;
@@ -11088,7 +11069,8 @@ function dashCalRenderPanel(){
   const ds = _dashCalSel;
   const all = _dashCalJobs.filter(j => j.date === ds), pickups = all.filter(pkuIsPickupRow_);
   const js = all.filter(j => !pkuIsPickupRow_(j));
-  let html = (isOfficeLevel() && js.some(j => String(j.team||'').trim())) ? '<div style="display:flex;justify-content:flex-end;margin-bottom:10px;"><button class="btn btn-g btn-sm" onclick="ioOpen(\''+ds+'\')">🖨 ใบจ่ายงาน</button></div>' : '';   // [IORDER]
+  if (_dashMode === 'pickup') { p.innerHTML = dashDayNoteHtml_(ds) + pkuDayPanelHtml_(pickups); pkuReadyVisible(p, pickups); return; }
+  let html =(isOfficeLevel() && js.some(j => String(j.team||'').trim())) ? '<div style="display:flex;justify-content:flex-end;margin-bottom:10px;"><button class="btn btn-g btn-sm" onclick="ioOpen(\''+ds+'\')">🖨 ใบจ่ายงาน</button></div>' : '';   // [IORDER]
   html += dashDayNoteHtml_(ds);
   const noTeam=js.filter(j=>!String(j.team||'').trim()).length;
   const noCf=js.filter(j=>j.sheetStatus!=='ยืนยันแล้ว').length;
@@ -11101,7 +11083,7 @@ function dashCalRenderPanel(){
       +((_dashAttentionFilter||_dashTeamFilter)?'<button class="btn btn-g btn-sm" onclick="dashClearFilters()">ล้างตัวกรอง</button>':'')+'</div>';
   }
   const counts={pending:0,working:0,done:0,continue:0}; js.forEach(j=>{ const s=counts[j.status]===undefined?'pending':j.status; counts[s]++; });
-  const totalAmt=all.reduce((s,j)=>s+(Number(j.amount)||0),0);
+  const totalAmt=js.reduce((s,j)=>s+(Number(j.amount)||0),0);   // [PICKUP 8 ธ.ค.] แท็บติดตั้ง = ยอดงานติดตั้ง · ยอดนัดรับอยู่แท็บ 📦 รับของ
   html+='<div class="dash-stats" style="padding:0;margin-bottom:16px;">'
     +'<div class="dstat"><div class="dstat-num">'+js.length+'</div><div class="dstat-lbl">งานทั้งหมด</div></div>'
     +'<div class="dstat"><div class="dstat-num" style="color:var(--acc);">'+counts.pending+'</div><div class="dstat-lbl">รอรับงาน</div></div>'
@@ -11109,7 +11091,7 @@ function dashCalRenderPanel(){
     +'<div class="dstat"><div class="dstat-num" style="color:var(--grn);">'+counts.done+'</div><div class="dstat-lbl">จบงาน</div></div>'
     +'<div class="dstat"><div class="dstat-num" style="color:var(--rd);">'+counts.continue+'</div><div class="dstat-lbl">ต่องาน</div></div>'
     +'<div class="dstat"><div class="dstat-num" style="font-size:18px;color:var(--grn);">฿'+fmt(totalAmt)+'</div><div class="dstat-lbl">ยอดเงินรวม</div></div></div>';
-  if (!js.length && !pickups.length){ p.innerHTML = html + '<div class="loading-row">ไม่มีงานในวันนี้</div>'; return; }
+  if (!js.length){ p.innerHTML = html + '<div class="loading-row">ไม่มีงานในวันนี้</div>'; return; }
   const grp = pkDashGroupTeam_(js);
   grp.order.sort((a,b)=>{
     if(a==='__none__') return -1; if(b==='__none__') return 1;
@@ -11131,9 +11113,26 @@ function dashCalRenderPanel(){
   html+='<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin:18px 0 8px;"><b>รายการงาน</b><span style="font-size:12px;color:var(--mu);">'+shown.length+' งาน</span></div>';
   jobsGrp.order.forEach(tm=>{ const list=jobsGrp.g[tm], none=tm==='__none__'; html+='<div style="font-size:12px;font-weight:800;color:'+(none?'var(--rd)':'var(--blu)')+';margin:12px 0 7px;">'+(none?'⚠ ยังไม่จัดทีม':'👷 '+escHtml(tm))+'</div>'; list.forEach(j=>{html+=dashJobCard_(j,'install');}); });
   if(!shown.length) html+='<div class="loading-row">ไม่มีงานตรงกับตัวกรอง</div>';
-  if (pickups.length) html += '<div style="margin-top:18px;padding:12px;background:rgba(128,90,190,.09);border-radius:12px"><b>📦 รับเอง</b>'+pickups.map(pkuCard).join('')+'</div>';
   p.innerHTML = html;
-  pkuReadyVisible(p, pickups);
+}
+// [PICKUP 8 ธ.ค.] แผงรายวันของแท็บ 📦 รับของ: สรุป + การ์ดนัดเรียง เช้า → บ่าย + ปุ่มลงนัดใหม่
+function pkuSlotOf_(j){ return (String(j.note||'').match(/\[slot:([^\]]+)\]/)||[])[1]||''; }
+function pkuDayPanelHtml_(pickups){
+  const list=(pickups||[]).slice().sort((a,b)=>{ const r=s=>s==='เช้า'?0:s==='บ่าย'?1:2; return r(pkuSlotOf_(a))-r(pkuSlotOf_(b))||String(a.id).localeCompare(String(b.id)); });
+  const done=list.filter(j=>j.status==='done').length, amt=list.reduce((s,j)=>s+(Number(j.amount)||0),0);
+  let h='<div class="dash-stats" style="padding:0;margin-bottom:16px;">'
+    +'<div class="dstat"><div class="dstat-num">'+list.length+'</div><div class="dstat-lbl">นัดรับของ</div></div>'
+    +'<div class="dstat"><div class="dstat-num" style="color:var(--acc);">'+(list.length-done)+'</div><div class="dstat-lbl">รอลูกค้ามารับ</div></div>'
+    +'<div class="dstat"><div class="dstat-num" style="color:var(--grn);">'+done+'</div><div class="dstat-lbl">รับแล้ว</div></div>'
+    +'<div class="dstat"><div class="dstat-num" style="font-size:18px;color:var(--grn);">฿'+fmt(amt)+'</div><div class="dstat-lbl">ยอดเงินรวม</div></div></div>'
+    +(isOfficeLevel()?'<div style="display:flex;justify-content:flex-end;margin-bottom:10px;"><button class="btn btn-g btn-sm" onclick="pkuGoBook_()">➕ ลงนัดรับของ</button></div>':'');
+  if(!list.length) return h+'<div class="loading-row">ไม่มีนัดรับของในวันนี้</div>';
+  return h+'<div style="font-size:14px;font-weight:800;margin-bottom:8px;">📦 นัดรับของ</div>'+list.map(pkuCard).join('');
+}
+function pkuGoBook_(){
+  _bkType='pickup';
+  const btn=document.querySelector('#officeSidebar .sidebar-item[data-tab="booking"]');
+  setTab('booking',btn); setBookingType('pickup');
 }
 function dashSetAttentionFilter(v){ _dashAttentionFilter=v; _dashTeamFilter=''; dashCalRenderPanel(); }
 function dashSetTeamFilter(v){ _dashTeamFilter=v; _dashAttentionFilter=''; dashCalRenderPanel(); }
@@ -11161,14 +11160,20 @@ async function dashCalToday(){ const t=new Date(); _dashCalY=t.getFullYear(); _d
 // ════════════════════════════════════════
 let _measAllJobs = null, _measCalY = null, _measCalM = null, _measCalSel = '', _measCalLoaded = false, _measCalLoading = false;
 let _measCalSpan = 'month', _measAttentionFilter = '', _measTeamFilter = '';
+// [PICKUP 8 ธ.ค. 2026 เจ้าของสั่ง] แท็บ 📦 รับของ แยกจาก ติดตั้ง/วัดงาน — ใช้ปฏิทินชุดเดียวกับติดตั้ง (ข้อมูลชีตเดียวกัน) แต่กรองเห็นเฉพาะนัดรับ · แท็บติดตั้งไม่เห็นนัดรับเลย
+let _dashMode = 'install';   // 'install' | 'measure' | 'pickup'
+function pkuDashJobs_(js){ return (js || []).filter(j => _dashMode === 'pickup' ? pkuIsPickupRow_(j) : !pkuIsPickupRow_(j)); }
 function dashSetMode(mode){
   const iv = document.getElementById('dashInstallView'), mv = document.getElementById('dashMeasureView');
-  const bi = document.getElementById('dashModeInstall'), bm = document.getElementById('dashModeMeasure');
-  const measure = (mode === 'measure');
+  const bi = document.getElementById('dashModeInstall'), bm = document.getElementById('dashModeMeasure'), bp = document.getElementById('dashModePickup');
+  _dashMode = mode === 'measure' ? 'measure' : mode === 'pickup' ? 'pickup' : 'install';
+  const measure = (_dashMode === 'measure');
   if (iv) iv.style.display = measure ? 'none' : '';
   if (mv) mv.style.display = measure ? '' : 'none';
-  if (bi) bi.classList.toggle('on', !measure);
+  if (bi) bi.classList.toggle('on', _dashMode === 'install');
   if (bm) bm.classList.toggle('on', measure);
+  if (bp) bp.classList.toggle('on', _dashMode === 'pickup');
+  if (!measure && _dashInstallView === 'range') dashRangeRender();
   const head=document.getElementById('dashSelectedTitle'); if(head) head.textContent=pkDashDateTitle_(measure?_measCalSel:_dashCalSel);
   if (measure && !_measCalLoaded) measCalLoad();
   else if (measure) measCalReload(true);   // เข้าแท็บวัดงานซ้ำ → revalidate เบื้องหลัง (เห็นค่าที่แก้ในชีต)
@@ -11248,7 +11253,7 @@ async function dashRangeRun(){
 function dashRangeRender(){
   const out = document.getElementById('dashRangeList'); if (!out) return;
   const q = ((document.getElementById('dashRangeSearch')||{}).value || '').trim().toLowerCase();
-  const source = _dashRangeJobs.filter(j=>!pkuIsPickupRow_(j));
+  const source = pkuDashJobs_(_dashRangeJobs);   // [PICKUP 8 ธ.ค.] แท็บรับของ = เฉพาะนัดรับ · แท็บติดตั้ง = ไม่มีนัดรับ
   const jobs = q ? source.filter(j => ((j.name||'')+' '+(j.rawAddr||'')).toLowerCase().indexOf(q) !== -1) : source;
   if (!jobs.length){ out.innerHTML = '<div class="loading-row">'+(q?'ไม่พบงานที่ตรงกับคำค้น':'ไม่มีงานในช่วงนี้')+'</div>'; return; }
   const byDay = {}; jobs.forEach(j => { (byDay[j.date]=byDay[j.date]||[]).push(j); });
@@ -11264,11 +11269,12 @@ function dashRangeRender(){
     grp.order.forEach(tm => {
       const sub = grp.g[tm], none = (tm==='__none__'), col = none ? 'var(--rd)' : 'var(--blu)';
       html += '<div style="display:flex;align-items:center;gap:8px;font-size:12px;font-weight:800;margin:10px 0 6px;padding-left:8px;border-left:3px solid '+col+';color:'+col+';">'
-        + (none ? '⚠ ยังไม่จัดทีม' : '👷 '+escHtml(tm)) + ' <span style="color:var(--mu);font-weight:600;">· '+sub.length+' งาน</span></div>';
+        + (none ? '⚠ ยังไม่จัดทีม' : (tm===PKU_TEAM?'📦 ':'👷 ')+escHtml(tm)) + ' <span style="color:var(--mu);font-weight:600;">· '+sub.length+' งาน</span></div>';
       sub.forEach(j => { html += dashRangeCard_(j, none); });
     });
   });
   out.innerHTML = html;
+  if (_dashMode === 'pickup') pkuReadyVisible(out, jobs);
 }
 function dashRangeCard_(j, none){
   return dashJobCard_(j,'install');
@@ -20090,6 +20096,7 @@ async function pkpQData_(force){
   if(!force && _pkpQData && Date.now()-_pkpQAt<120000) return _pkpQData;
   const t=fslToday_(), r=await getFillSlotDataFast(fslAddDays_(t,-30), fslAddDays_(t,60));
   if(!r || !r.ok || !Array.isArray(r.queue)) throw new Error((r && r.error) || 'โหลดคิวไม่สำเร็จ');
+  r.queue=r.queue.concat(r.pickups||[]);   // [PICKUP 8 ธ.ค.] ช่อง "งานในคิว" ผูกนัดรับของได้ (เจ้าของ: ผูกตอนออกใบผลิต)
   _pkpQData=r; _pkpQAt=Date.now(); return r;
 }
 function pkpQRow_(q){ return { id:q.id, date:q.date, customer:q.customer||'', job:q.job||'', team:q.team||'', wos:(q.wos||[]).slice() }; }
