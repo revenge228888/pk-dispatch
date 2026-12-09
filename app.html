@@ -3427,6 +3427,23 @@ async function _expFileToBase64(file){
   return { name:x.name, mimeType:x.mimeType, bytes:x.bytes, size:x.size };
 }
 const PK_UP_MAX_ORIG = 30 * 1024 * 1024, PK_UP_MAX = 5 * 1024 * 1024;   // ต้นฉบับรับได้ถึง 30MB (ย่อแล้วต้อง ≤ 5MB)
+// [SLIPR2 9 ธ.ค. 2026] รูป (ย่อแล้ว) ฝาก R2 ผ่าน worker ก่อน → ส่งแค่ key ให้ GAS (GAS ไม่ต้องเขียน Drive · ตี 2 ย้ายเข้า Drive เอง)
+//  เฉพาะรูป · PDF / อัปไม่สำเร็จ / หมดเวลา 20 วิ → คืนของเดิม (ส่ง bytes ไป GAS ทางเดิม = ไม่มีวันเสียรูป)
+const PK_SLIPR2_MIME = /^image\/(jpeg|jpg|png|webp|gif)$/i;
+async function expR2Stage_(fd){
+  if (!fd || !fd.bytes || fd.r2 || !PK_SLIPR2_MIME.test(fd.mimeType || '') || !CURRENT_USER) return fd;
+  const ctrl = new AbortController(), t = setTimeout(function(){ ctrl.abort(); }, 20000);
+  try {
+    const r = await fetch(API.replace(/\/api$/, '/slip-put'), { method:'POST', headers:{ 'Content-Type':'application/json' }, signal: ctrl.signal,
+      body: JSON.stringify({ username: CURRENT_USER.username, token: CURRENT_USER.token, name: fd.name, mimeType: fd.mimeType, bytes: fd.bytes }) });
+    const j = await r.json();
+    if (j && j.ok && j.key) return { name: fd.name, mimeType: fd.mimeType, r2: j.key };
+  } catch(e){ /* ตกไปทางเดิม */ }
+  finally { clearTimeout(t); }
+  return fd;
+}
+// รูปที่แสดงใน <img> ได้: Drive (lh3) หรือ R2 (/r2img/)
+function expIsImgUrl_(u){ u = String(u || ''); return u.indexOf('lh3.googleusercontent.com') !== -1 || /\/r2img\/slip\//.test(u); }
 
 // ── ใบแจ้งหนี้: แนบได้หลายรูป (สะสมจากทั้งเลือกไฟล์และถ่ายรูป) ──
 const EXP_MAX_FILES = 6;
@@ -3928,7 +3945,9 @@ async function expenseSubmit(){
   expenseResetForm();
   _expSubmitBusy = false;
   toast('⏳ กำลังบันทึก · ' + label);
-  call(payload).then(r => {
+  // [SLIPR2] ฝากรูปเข้า R2 เบื้องหลัง (ฟอร์มเคลียร์ไปแล้ว) → payload เก็บ key แทน bytes (ถาดกู้คืนส่งซ้ำได้ไม่อัปซ้ำ)
+  Promise.all((payload.filesData || []).map(expR2Stage_)).then(function(fs){ if (payload.filesData) payload.filesData = fs; }, function(){})
+  .then(function(){ return call(payload); }).then(r => {
     if (r && r.needConfirm){ _expDupAsk_(payload, label, r.dup); return; }
     if (!r || !r.ok){ _expPushFailed_(payload, label, (r&&r.error)||'บันทึกไม่ได้'); toast('❌ บันทึกไม่สำเร็จ — กู้คืนได้ที่หัวฟอร์ม'); return; }
     if (r.payeeAdded) _expApplyPayeeAdded_(formData);
@@ -4297,7 +4316,7 @@ async function eavRunPaid(){
   try {
     let slipData = null;
     const sf = R.slip[g.key];
-    if (sf){ slipData = await _expFileToBase64(sf); if (slipData.size > PK_UP_MAX) throw new Error('สลิปใหญ่เกิน 5MB'); slipData = { name:slipData.name, mimeType:slipData.mimeType, bytes:slipData.bytes }; }
+    if (sf){ slipData = await _expFileToBase64(sf); if (slipData.size > PK_UP_MAX) throw new Error('สลิปใหญ่เกิน 5MB'); slipData = await expR2Stage_({ name:slipData.name, mimeType:slipData.mimeType, bytes:slipData.bytes }); }   // [SLIPR2]
     // ⛔ ใช้คำสั่งเดิม: ≥2 ใบ ผู้รับเดียวกัน = รวบจ่าย (server ตรวจผู้รับซ้ำ) · 1 ใบ = จ่ายใบเดียว · สลิปผูกเฉพาะ id ชุดนี้
     const r = (ids.length >= 2 && g.payee) ? await call({ action:'pk_expenseBatchPay', ids:ids, slipData:slipData })
                                            : await call({ action:'pk_expenseMarkPaid', id:ids[0], slipData:slipData });
@@ -4428,7 +4447,7 @@ async function expenseBatchConfirm(){
     try { slipData = await _expFileToBase64(file); }   // [IMGSHRINK] ย่อก่อน
     catch(e){ hideLoad(); toast('อ่านไฟล์ไม่ได้'); return; }
     if (slipData.size > PK_UP_MAX){ hideLoad(); toast('ไฟล์ใหญ่เกิน 5MB'); return; }
-    slipData = { name:slipData.name, mimeType:slipData.mimeType, bytes:slipData.bytes };
+    slipData = await expR2Stage_({ name:slipData.name, mimeType:slipData.mimeType, bytes:slipData.bytes });   // [SLIPR2]
   } else { showLoad('รวบจ่าย...'); }
   try {
     const r = await call({ action:'pk_expenseBatchPay', ids: _batchSel.slice(), slipData: slipData });
@@ -4456,7 +4475,7 @@ function expenseCardHtml(it){
   const amt = (Number(it.amount)||0).toLocaleString('th-TH', { minimumFractionDigits:2 });
   const catIcon = it.mainCat==='ค่าเดินทาง' ? '🚗' : (it.mainCat==='ค่าแรง' ? '💪' : '📦');
   // [EXPAPV2] รูปใบเสร็จย่อบนการ์ด (แตะ = เปิดเต็ม) + ป้ายเตือน
-  const _inv = expUrlList_(it.invoiceUrl), _th = _inv.find(u => u.indexOf('lh3.googleusercontent.com') !== -1);
+  const _inv = expUrlList_(it.invoiceUrl), _th = _inv.find(u => expIsImgUrl_(u));
   const _fl = eavFlags_(it, _expCurrentList);
   const _extra = (_th || _fl.length) ? '<div style="display:flex;gap:10px;align-items:flex-end;margin-top:6px;"><div class="eav-flags" style="flex:1;min-width:0;">' + _fl.map(f => '<span class="eav-fl ' + f[0] + '">' + escHtml(f[1]) + '</span>').join('') + '</div>'
     + (_th ? '<img class="eav-thumb" loading="lazy" referrerpolicy="no-referrer" src="' + escAttr(_th) + '" data-url="' + escAttr(_th) + '" onclick="event.stopPropagation();window.open(this.dataset.url,\'_blank\')" alt="ใบเสร็จ">' : '') + '</div>' : '';
@@ -4527,7 +4546,7 @@ function expThumbsHtml_(url, label){
 function expThumbHtml_(url, label){
   if (!url) return '';
   const safe = escAttr(url), text = escHtml(label || 'เปิดไฟล์');
-  if (String(url).indexOf('lh3.googleusercontent.com') !== -1) {
+  if (expIsImgUrl_(url)) {
     return '<div><img src="' + safe + '" data-url="' + safe + '" referrerpolicy="no-referrer" style="max-width:120px;max-height:120px;border-radius:6px;cursor:pointer" onclick="window.open(this.dataset.url,\'_blank\')"><br><a href="' + safe + '" target="_blank" style="font-size:11px;color:var(--acc);">' + text + ' →</a></div>';
   }
   return '<a href="' + safe + '" target="_blank" style="color:var(--acc);">เปิดไฟล์ →</a>';
@@ -4753,7 +4772,7 @@ async function expensePayConfirm(){
     try { slipData = await _expFileToBase64(file); }   // [IMGSHRINK] ย่อก่อน
     catch(e){ hideLoad(); toast('อ่านไฟล์ไม่ได้'); return; }
     if (slipData.size > PK_UP_MAX){ hideLoad(); toast('ไฟล์ใหญ่เกิน 5MB'); return; }
-    slipData = { name:slipData.name, mimeType:slipData.mimeType, bytes:slipData.bytes };
+    slipData = await expR2Stage_({ name:slipData.name, mimeType:slipData.mimeType, bytes:slipData.bytes });   // [SLIPR2]
   } else { showLoad('บันทึก...'); }
   try {
     const r = await call({ action:'pk_expenseMarkPaid', id: _expPayId, slipData: slipData });
