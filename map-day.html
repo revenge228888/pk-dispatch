@@ -116,7 +116,14 @@
       }
       const r = await fetch(API, { method:'POST', redirect:'follow',
         headers:{ 'Content-Type':'application/json' }, body: JSON.stringify(body) });
-      return await r.json();
+      const txt = await r.text();
+      try { return JSON.parse(txt); } catch(pe) {
+        // [GASBLOCK 9 ธ.ค. 2026] Google บล็อก IP ของ Cloudflare (หน้า CAPTCHA) = GAS ยังไม่ได้รัน → ยิงตรงเข้า GAS (เหมือน app.html _fetchCall)
+        if (!/unusual traffic|CAPTCHA|\/sorry\/|Error 429/i.test(txt.slice(0, 6000))) throw pe;
+        const r2 = await fetch('https://script.google.com/macros/s/AKfycbxAZJoOXEV2WzWvqVVC1ugUA3PUuJ0keBu-T03PtMFLG0jzEFV8e9Xt7DvbXWwRetv8/exec', { method:'POST', redirect:'follow',
+          headers:{ 'Content-Type':'text/plain;charset=utf-8' }, body: JSON.stringify(body) });
+        return await r2.json();
+      }
     }
 
     async function bootAuth() {
