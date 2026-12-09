@@ -1816,6 +1816,15 @@ function _callRetrySafe(action){
 const PK_GAS_DIRECT = 'https://script.google.com/macros/s/AKfycbxAZJoOXEV2WzWvqVVC1ugUA3PUuJ0keBu-T03PtMFLG0jzEFV8e9Xt7DvbXWwRetv8/exec';
 let _pkGasDirectUntil = 0;
 function _pkGasBlockedPage_(t){ return /unusual traffic|CAPTCHA|\/sorry\/|Error 429/i.test(String(t||'').slice(0, 6000)); }
+// [ERRWATCH 9 ธ.ค. 2026] คำตอบที่ไม่ใช่ JSON → ติดชนิดไว้ (pkKind/pkVia) ให้ call() บอกสาเหตุเป็นภาษาคน
+function _pkReplyErr_(txt, via){
+  const t = String(txt || '').slice(0, 600);
+  const e = new Error('bad reply');
+  e.name = 'SyntaxError';
+  e.pkKind = /too many times|Service invoked|temporarily unavailable|busy/i.test(t) ? 'gas-busy' : /exceeded maximum execution time|timed out/i.test(t) ? 'gas-timeout' : 'badreply';
+  e.pkVia = via;
+  return e;
+}
 async function _fetchCall(body, timeoutMs){
   const ctrl = timeoutMs ? new AbortController() : null;   // write (timeoutMs=0) = ไม่ตัด (รอจนจบ กัน WO ซ้ำ)
   const _t = ctrl ? setTimeout(function(){ ctrl.abort(); }, timeoutMs) : null;
@@ -1825,7 +1834,9 @@ async function _fetchCall(body, timeoutMs){
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
       body: JSON.stringify(body),
       signal: ctrl ? ctrl.signal : undefined
-    }).then(function(r){ return r.json(); });
+    }).then(function(r){ return r.text(); }).then(function(t){
+      try { return JSON.parse(t); } catch(pe) { throw _pkReplyErr_(t, 'direct'); }
+    });
   };
   try {
     if (Date.now() < _pkGasDirectUntil) return await _direct();
@@ -1838,11 +1849,73 @@ async function _fetchCall(body, timeoutMs){
     const txt = await r.text();
     try { return JSON.parse(txt); }
     catch (pe) {
-      if (!_pkGasBlockedPage_(txt)) throw pe;
+      if (!_pkGasBlockedPage_(txt)) throw _pkReplyErr_(txt, 'worker');
       _pkGasDirectUntil = Date.now() + 10 * 60000;
       return await _direct();
     }
   } finally { if (_t) clearTimeout(_t); }
+}
+// ── [ERRWATCH 9 ธ.ค. 2026] บอกสาเหตุ "เชื่อมต่อไม่ได้" + จดส่ง worker (เจ้าของสั่ง 9 ธ.ค.) ──
+//  หลัก: บอกตรง ๆ ว่า "บันทึกไปแล้วหรือยัง" — ยืนยัน "ยังไม่ได้บันทึก" ได้เฉพาะตอนเครื่องออฟไลน์ก่อนส่ง (ไม่ได้ส่งออกไปเลย)
+//  นอกนั้นงานเขียน = ไม่แน่ใจ → ให้รีเฟรชดูก่อนกดซ้ำ (กันใบซ้ำ) · งานอ่าน = ลองใหม่ได้เลย
+function pkNetKind_(e){
+  if (!e) return 'network';
+  if (e.pkKind) return e.pkKind;
+  if (e.name === 'AbortError') return 'timeout';
+  if (e.name === 'SyntaxError') return 'badreply';
+  return 'network';   // TypeError: Failed to fetch / Load failed
+}
+function pkNetMsg_(kind, write){
+  const chk = ' — อาจบันทึกไปแล้ว รีเฟรชดูก่อนกดซ้ำ';
+  switch (kind) {
+    case 'offline':     return write ? '📶 เครื่องไม่มีเน็ต — ยังไม่ได้บันทึก ต่อเน็ตแล้วกดใหม่' : '📶 เครื่องไม่มีเน็ต — ต่อเน็ตแล้วลองใหม่';
+    case 'network':     return write ? '📶 สัญญาณขาดระหว่างส่ง' + chk : '📶 สัญญาณเน็ตไม่ดี — ลองใหม่อีกครั้ง';
+    case 'timeout':     return write ? '⏱ รอนานเกินไป' + chk : '⏱ Google ตอบช้า — ลองใหม่อีกครั้ง';
+    case 'gas-busy':    return write ? '⏳ Google ไม่ว่าง (คนใช้พร้อมกันเยอะ)' + chk : '⏳ Google ไม่ว่าง — รอสัก 1 นาทีแล้วลองใหม่';
+    case 'gas-timeout': return write ? '⏱ Google ทำงานนานจนถูกตัด' + chk : '⏱ Google ทำงานนานจนถูกตัด — ลองใหม่อีกครั้ง';
+    case 'proxy':       return write ? '⚠️ ระบบส่งต่อไป Google ไม่ติด' + chk : '⚠️ ต่อ Google ไม่ติด — ลองใหม่อีกครั้ง';
+    default:            return write ? '⚠️ Google ตอบผิดปกติ' + chk : '⚠️ Google ตอบผิดปกติ — ลองใหม่อีกครั้ง';
+  }
+}
+// คำตอบ ok:false ที่เป็นข้อความอังกฤษของ Google/ตัวส่งต่อ → ชนิด ('' = ข้อความปกติของระบบ ไม่แตะ)
+function pkNetKindOfError_(msg){
+  const s = String(msg || '');
+  if (/^Proxy error/i.test(s)) return 'proxy';
+  if (/too many times|Service invoked|temporarily unavailable/i.test(s)) return 'gas-busy';
+  if (/timed out|Exceeded maximum execution time/i.test(s)) return 'gas-timeout';
+  return '';
+}
+let _pkNetErr = null;   // { msg, at } — ให้ toast('❌ เชื่อมต่อไม่ได้') ของจุดเรียกเดิม (~100 จุด) แสดงสาเหตุแทน
+const PK_ERRQ_KEY = 'pk_err_q';
+function _pkErrQueue_(item){
+  try {
+    const q = JSON.parse(localStorage.getItem(PK_ERRQ_KEY) || '[]');
+    q.push(item);
+    localStorage.setItem(PK_ERRQ_KEY, JSON.stringify(q.slice(-30)));
+  } catch(e){}
+}
+let _pkErrFlushAt = 0;
+function _pkErrFlush_(){
+  try {
+    if (!CURRENT_USER || navigator.onLine === false || Date.now() - _pkErrFlushAt < 15000) return;
+    const q = JSON.parse(localStorage.getItem(PK_ERRQ_KEY) || '[]');
+    if (!q.length) return;
+    _pkErrFlushAt = Date.now();
+    const items = q.slice(0, 20);
+    fetch(API.replace(/\/api$/, '/client-err'), { method:'POST', keepalive:true, headers:{ 'Content-Type':'application/json' },
+      body: JSON.stringify({ username: CURRENT_USER.username, token: CURRENT_USER.token, items: items }) })
+      .then(function(r){ if (r.ok) { const now = JSON.parse(localStorage.getItem(PK_ERRQ_KEY) || '[]'); localStorage.setItem(PK_ERRQ_KEY, JSON.stringify(now.slice(items.length))); } })
+      .catch(function(){});
+  } catch(e){}
+}
+window.addEventListener('online', function(){ _pkErrFlushAt = 0; setTimeout(_pkErrFlush_, 2000); });
+// จดความพลาด: ฝั่งเน็ต/เครื่อง (worker มองไม่เห็น) · คำตอบเสียที่มาทาง worker ไม่ต้องจด (worker จดเองแล้ว)
+function _pkNetFail_(action, kind, via, write, ms){
+  const msg = pkNetMsg_(kind, write);
+  _pkNetErr = { msg: msg, at: Date.now() };
+  const webSide = kind === 'offline' || kind === 'network' || kind === 'timeout' || (via === 'direct' && kind !== 'proxy');
+  if (webSide) { _pkErrQueue_({ at: Date.now(), action: action || '', kind: (kind === 'gas-busy' || kind === 'gas-timeout') ? 'badreply' : kind, via: via, write: write ? 1 : 0, ms: ms || 0 }); _pkErrFlush_(); }
+  return msg;
 }
 async function call(body, opts){
   opts = opts || {};
@@ -1865,12 +1938,30 @@ async function call(body, opts){
 
   const _retrySafe = _callRetrySafe(body.action);
   const _maxAttempts = _retrySafe ? (CALL_RETRIES + 1) : 1;
+  // [ERRWATCH] เครื่องออฟไลน์ก่อนส่ง = ไม่ส่งเลย → บอกได้ชัดว่า "ยังไม่ได้บันทึก"
+  if (navigator.onLine === false) {
+    const om = _pkNetFail_(body.action, 'offline', 'none', !_retrySafe, 0);
+    toast(om); const oe = new Error(om); oe.name = 'OfflineError'; oe.pkKind = 'offline'; throw oe;
+  }
   let data = null, _lastErr = null;
+  const _c0 = Date.now();
   for (let _a = 1; _a <= _maxAttempts; _a++) {
     try { data = await _fetchCall(body, _retrySafe ? CALL_TIMEOUT_MS : 0); _lastErr = null; break; }
     catch(e) { _lastErr = e; if (_a < _maxAttempts) { await new Promise(function(res){ setTimeout(res, CALL_RETRY_BACKOFF_MS * _a); }); } }
   }
-  if (_lastErr) { toast(_lastErr.name === 'AbortError' ? '❌ เชื่อมต่อช้า/หมดเวลา' : '❌ เชื่อมต่อไม่ได้'); throw _lastErr; }
+  if (_lastErr) {
+    const _k = pkNetKind_(_lastErr);
+    const _via = _lastErr.pkVia || (Date.now() < _pkGasDirectUntil ? 'direct' : 'worker');
+    const _m = _pkNetFail_(body.action, _k, _via, !_retrySafe, Date.now() - _c0);
+    toast('❌ ' + _m);
+    const _ne = new Error(_m); _ne.name = _lastErr.name; _ne.pkKind = _k; _ne.cause = _lastErr;
+    throw _ne;
+  }
+  // [ERRWATCH] ok:false ที่เป็นข้อความอังกฤษจาก Google/ตัวส่งต่อ → แปลเป็นภาษาคน (ข้อความปกติของระบบไม่แตะ)
+  if (data && data.ok === false) {
+    const _ek = pkNetKindOfError_(data.error);
+    if (_ek) data.error = _pkNetFail_(body.action, _ek, 'worker', !_retrySafe, Date.now() - _c0);
+  } else if (data) { _pkErrFlush_(); }
 
     // ถ้า server บอกว่า session ไม่ valid → verify อีกครั้งก่อน kick (กัน glitch ชั่วคราว)
     if (data && data.ok === false && data.error &&
@@ -18422,7 +18513,13 @@ async function poRestore(id){
   if (r && r.ok) { toast('กู้คืนแล้ว'); poLoad(); } else { toast('กู้คืนไม่สำเร็จ: '+((r&&r.error)||'?')); }
 }
 
-function toast(m){ const t=document.getElementById('toast'); t.textContent=m; t.classList.add('on'); setTimeout(()=>t.classList.remove('on'),2800); }
+// [ERRWATCH 9 ธ.ค. 2026] จุดเรียกเดิม ~100 จุด toast('❌ เชื่อมต่อไม่ได้') ทับข้อความสาเหตุที่ call() เพิ่งขึ้น → ถ้าเพิ่งพลาด (≤ 3 วิ) แสดงสาเหตุแทน
+//  ข้อความยาว (สาเหตุ+วิธีทำ) ค้างนานขึ้น 6 วิ ให้อ่านทัน · ล้างตัวจับเวลาเก่า กัน toast ก่อนหน้าปิดข้อความใหม่เร็วเกิน
+function pkToastText_(m, netErr, now){
+  if (netErr && (now - netErr.at) <= 3000 && /^(❌\s*)?เชื่อมต่อ(ไม่ได้|ช้า\/หมดเวลา)$/.test(String(m || '').trim())) return '❌ ' + netErr.msg;
+  return m;
+}
+function toast(m){ const t=document.getElementById('toast'); m=pkToastText_(m, _pkNetErr, Date.now()); t.textContent=m; t.classList.add('on'); clearTimeout(toast._h); toast._h=setTimeout(()=>t.classList.remove('on'), String(m).length > 40 ? 6000 : 2800); }
 
 // ════════ PK PRODUCTION MODULE (P2) — injected ════════
 // ════════════════════════════════════════════════════════════
