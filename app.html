@@ -1810,17 +1810,38 @@ const CALL_RETRY_BACKOFF_MS = 800;
 function _callRetrySafe(action){
   return CACHEABLE_ACTIONS.has(action) || action === 'pk_checkSession' || action === 'pk_login';
 }
+// [GASBLOCK 9 ธ.ค. 2026] Google บล็อก IP ขาออกของ Cloudflare (หน้า CAPTCHA "unusual traffic") → worker ได้ HTML ไม่ใช่ JSON
+//  = GAS ยังไม่ได้รันคำขอนั้นเลย → ยิงตรงเข้า GAS ปลอดภัย (ไม่ทำซ้ำ) · text/plain = ไม่มี preflight (GAS ตอบ CORS * อยู่แล้ว)
+//  จำไว้ 10 นาที → คำขอถัดไปไปทางตรงเลย ไม่เสียรอบไปชน worker
+const PK_GAS_DIRECT = 'https://script.google.com/macros/s/AKfycbxAZJoOXEV2WzWvqVVC1ugUA3PUuJ0keBu-T03PtMFLG0jzEFV8e9Xt7DvbXWwRetv8/exec';
+let _pkGasDirectUntil = 0;
+function _pkGasBlockedPage_(t){ return /unusual traffic|CAPTCHA|\/sorry\/|Error 429/i.test(String(t||'').slice(0, 6000)); }
 async function _fetchCall(body, timeoutMs){
   const ctrl = timeoutMs ? new AbortController() : null;   // write (timeoutMs=0) = ไม่ตัด (รอจนจบ กัน WO ซ้ำ)
   const _t = ctrl ? setTimeout(function(){ ctrl.abort(); }, timeoutMs) : null;
+  const _direct = function(){
+    return fetch(PK_GAS_DIRECT, {
+      method: 'POST', redirect: 'follow',
+      headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+      body: JSON.stringify(body),
+      signal: ctrl ? ctrl.signal : undefined
+    }).then(function(r){ return r.json(); });
+  };
   try {
+    if (Date.now() < _pkGasDirectUntil) return await _direct();
     const r = await fetch(API, {
       method: 'POST', redirect: 'follow',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(body),
       signal: ctrl ? ctrl.signal : undefined
     });
-    return await r.json();
+    const txt = await r.text();
+    try { return JSON.parse(txt); }
+    catch (pe) {
+      if (!_pkGasBlockedPage_(txt)) throw pe;
+      _pkGasDirectUntil = Date.now() + 10 * 60000;
+      return await _direct();
+    }
   } finally { if (_t) clearTimeout(_t); }
 }
 async function call(body, opts){
