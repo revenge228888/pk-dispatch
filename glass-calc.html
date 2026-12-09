@@ -1093,7 +1093,13 @@ function gcUser_(){try{return JSON.parse(localStorage.getItem('pk_user')||'null'
 async function gcCall_(body,keep){
   const payload=JSON.stringify(Object.assign({username:GC.user.username,token:GC.user.token},body));
   const r=await fetch(API,{method:'POST',redirect:'follow',keepalive:!!keep&&payload.length<60000,headers:{'Content-Type':'application/json'},body:payload});
-  return r.json();
+  const txt=await r.text();
+  try{return JSON.parse(txt);}catch(pe){
+    // [GASBLOCK 9 ธ.ค. 2026] Google บล็อก IP ของ Cloudflare (หน้า CAPTCHA) = GAS ยังไม่ได้รัน → ยิงตรงเข้า GAS (เหมือน app.html _fetchCall)
+    if(!/unusual traffic|CAPTCHA|\/sorry\/|Error 429/i.test(txt.slice(0,6000))) throw pe;
+    const r2=await fetch('https://script.google.com/macros/s/AKfycbxAZJoOXEV2WzWvqVVC1ugUA3PUuJ0keBu-T03PtMFLG0jzEFV8e9Xt7DvbXWwRetv8/exec',{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:payload});
+    return r2.json();
+  }
 }
 // อ่านเร็วผ่าน worker ก่อน · พัง/ไม่ ok → GAS (ยกเว้นคำตอบ "ไม่พบ" ที่ worker ตอบชัดแล้ว)
 async function gcFast_(path,action,extra){
