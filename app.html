@@ -4363,10 +4363,89 @@ function eavPayListHtml_(items){
   return h;
 }
 // ── รวบจ่ายไล่ทีละราย: คัดลอกบัญชี/ยอด → ติ๊กออกได้ → ถ่ายสลิป → บันทึกจริงทีละราย (สำเร็จค่อยไปรายถัดไป) ──
+// ════════ [EXPBG 10 ธ.ค. 2026] ยืนยันจ่าย/รวบจ่าย บันทึกเบื้องหลัง (ทาง ค · เจ้าของสั่ง 10 ธ.ค.) ════════
+//  กดยืนยัน → ปิดหน้าต่างทันที → คิวส่งทีละรายการ (ย่อรูป → R2 → GAS) · ป้ายมุมขวาล่างบอกสถานะ · พลาด = ค้างในป้าย กดลองใหม่/ทิ้ง
+//  ⛔ กันจ่ายซ้ำ 2 ชั้น: (1) id ที่อยู่ในคิว เปิดจ่ายซ้ำไม่ได้ (2) server รับจ่ายเฉพาะสถานะ "อนุมัติแล้ว" อยู่แล้ว (จ่ายแล้วส่งซ้ำ = ถูกปฏิเสธ ไม่จ่ายสองรอบ)
+//  ลองใหม่หลังพลาดแบบไม่แน่ใจ แล้ว server ตอบว่า "จ่ายแล้ว" = รอบก่อนบันทึกไปแล้ว → นับสำเร็จ · ไม่เปลี่ยนสูตร/ความหมายเงินใด ๆ (คำสั่งเดิม pk_expenseMarkPaid / pk_expenseBatchPay)
+let _expBgQ = [], _expBgRunning = false, _expBgSeq = 0, _expBgOkSinceReload = 0;
+function expBgBusy_(id){ return _expBgQ.some(j => j.state !== 'fail' && j.ids.indexOf(id) !== -1); }
+function expBgAnyBusy_(ids){ return (ids || []).some(expBgBusy_); }
+// รอบก่อนพลาดแบบ "ไม่แน่ใจว่าบันทึกไหม" แล้วรอบนี้ server บอกว่าสถานะ "จ่ายแล้ว" = รอบก่อนบันทึกไปแล้วจริง (คำนวณล้วน เทสได้)
+//  รอบก่อนพลาดแบบแน่ใจ (ไม่มีเน็ตก่อนส่ง / server ปฏิเสธ) แล้วเจอ "จ่ายแล้ว" = คนอื่นจ่ายไปแล้ว → ยังแจ้งพลาดตามจริง
+function expBgAlreadyPaid_(err, uncertainBefore){ return !!uncertainBefore && /"จ่ายแล้ว"/.test(String(err || '')); }
+function expBgUncertain_(e){ return !!e && ((!!e.pkKind && e.pkKind !== 'offline') || /อาจบันทึกไปแล้ว/.test(String(e.message || ''))); }
+function expBgAdd_(job){
+  job.key = ++_expBgSeq; job.state = 'wait'; job.attempts = 0; job.err = ''; job.uncertain = false;
+  _expBgQ.push(job); expBgRender_(); expBgPump_();
+  return job;
+}
+async function expBgRun_(j){
+  j.attempts++;
+  if (j.file && !j.slip){
+    const sd = await _expFileToBase64(j.file);   // [IMGSHRINK] ย่อก่อน
+    if (sd.size > PK_UP_MAX) throw new Error('สลิปใหญ่เกิน 5MB');
+    j.slip = await expR2Stage_({ name:sd.name, mimeType:sd.mimeType, bytes:sd.bytes });   // [SLIPR2] ได้ key แล้วเก็บไว้ ลองใหม่ไม่อัปซ้ำ
+  }
+  const r = j.kind === 'batch' ? await call({ action:'pk_expenseBatchPay', ids:j.ids.slice(), slipData:j.slip || null })
+                               : await call({ action:'pk_expenseMarkPaid', id:j.ids[0], slipData:j.slip || null });
+  if (r && r.ok) return r;
+  if (expBgAlreadyPaid_(r && r.error, j.uncertain)) return { ok:true, already:true };
+  const er = new Error((r && r.error) || 'บันทึกไม่สำเร็จ'); er.pkSure = !/อาจบันทึกไปแล้ว/.test(er.message); throw er;   // server ตอบชัด = รู้แน่ว่าไม่ได้บันทึก
+}
+async function expBgPump_(){
+  if (_expBgRunning) return;
+  _expBgRunning = true;
+  try {
+    let j;
+    while ((j = _expBgQ.find(x => x.state === 'wait'))){
+      j.state = 'run'; expBgRender_();
+      try {
+        const r = await expBgRun_(j);
+        _expBgQ.splice(_expBgQ.indexOf(j), 1);
+        j.ids.forEach(id => { delete _expQrMap[id]; const it = (_expCurrentList||[]).find(x => x.id === id); if (it) it.status = 'จ่ายแล้ว'; });   // [EXPQR] จ่ายแล้ว server ลบ QR แล้ว
+        _expBgOkSinceReload++;
+        toast('✅ ' + (r.already ? 'บันทึกไปแล้วตั้งแต่รอบก่อน · ' : 'จ่ายแล้ว · ') + j.label);
+        if (j.onDone) try { j.onDone(true, ''); } catch(e){}
+      } catch(e){
+        j.state = 'fail'; j.err = (e && e.message) || 'บันทึกไม่สำเร็จ';
+        j.uncertain = j.uncertain || (!(e && e.pkSure) && expBgUncertain_(e));   // ใช้ตัดสินรอบลองใหม่ (ไม่แน่ใจครั้งไหนก็ตาม = จำไว้ตลอด)
+        toast('❌ จ่ายไม่สำเร็จ · ' + j.label + ' — กดลองใหม่ที่ป้ายมุมขวาล่าง');
+        if (j.onDone) try { j.onDone(false, j.err); } catch(e2){}
+      }
+      expBgRender_();
+    }
+  } finally { _expBgRunning = false; }
+  // คิวว่างแล้ว → โหลดรายการครั้งเดียว (ไม่โหลดทุกใบ) · หน้าต่างรวบจ่ายยังเปิดอยู่ = รอปิดค่อยโหลด
+  if (_expBgOkSinceReload && !_eavRun){ _expBgOkSinceReload = 0; expenseReloadActive(); }
+  expBgRender_();
+}
+function expBgRetry(key){ const j = _expBgQ.find(x => x.key === key); if (!j || j.state !== 'fail') return; j.state = 'wait'; j.err = ''; expBgRender_(); expBgPump_(); }
+function expBgDiscard(key){
+  const j = _expBgQ.find(x => x.key === key); if (!j || j.state !== 'fail') return;
+  if (!confirm('ทิ้งรายการนี้? (' + j.label + ')\nใบนี้จะยังเป็น "อนุมัติแล้ว" รอจ่าย — ถ้าโอนเงินไปแล้วต้องกดยืนยันจ่ายใหม่')) return;
+  _expBgQ.splice(_expBgQ.indexOf(j), 1); expBgRender_();
+}
+function expBgRender_(){
+  let d = document.getElementById('expBgDock');
+  if (!_expBgQ.length){ if (d) d.remove(); return; }
+  if (!d){ d = document.createElement('div'); d.id = 'expBgDock'; document.body.appendChild(d); }
+  const fail = _expBgQ.filter(j => j.state === 'fail').length, wait = _expBgQ.length - fail;
+  d.style.cssText = 'position:fixed;right:12px;bottom:12px;z-index:9000;max-width:340px;width:calc(100% - 24px);background:var(--card,#1d2330);border:1px solid ' + (fail ? 'var(--rd)' : 'var(--bdr)') + ';border-radius:12px;padding:10px 12px;box-shadow:0 6px 24px rgba(0,0,0,.35);font-size:13px;';
+  d.innerHTML = '<div style="font-weight:800;margin-bottom:4px;">' + (wait ? '⏳ กำลังบันทึกจ่าย ' + wait + ' รายการ' : '') + (wait && fail ? ' · ' : '') + (fail ? '<span style="color:var(--rd);">❌ ไม่สำเร็จ ' + fail + '</span>' : '') + '</div>'
+    + (wait ? '<div style="font-size:11.5px;color:var(--mu);margin-bottom:4px;">ทำอย่างอื่นต่อได้ · อย่าเพิ่งปิดแอปจนกว่าจะเสร็จ</div>' : '')
+    + _expBgQ.map(j => '<div style="display:flex;gap:6px;align-items:center;padding:4px 0;border-top:1px solid var(--bdr);">'
+      + '<span style="flex:1;min-width:0;">' + (j.state === 'run' ? '⏳' : j.state === 'wait' ? '🕓' : '❌') + ' ' + escHtml(j.label)
+      + (j.state === 'fail' ? '<br><small style="color:var(--rd);">' + escHtml(j.err) + '</small>' : '') + '</span>'
+      + (j.state === 'fail' ? '<button class="btn btn-p btn-sm" onclick="expBgRetry(' + j.key + ')">↻ ลองใหม่</button><button class="btn btn-g btn-sm" onclick="expBgDiscard(' + j.key + ')">✕</button>' : '')
+      + '</div>').join('');
+}
+// ปิดแอป/รีเฟรชตอนยังส่งไม่เสร็จ → เบราว์เซอร์ถามก่อน
+window.addEventListener('beforeunload', function(e){ if (_expBgQ.some(j => j.state !== 'fail')){ e.preventDefault(); e.returnValue = ''; } });
+
 let _eavRun = null;
 function eavRunStart(onlyKey){
   const sf = (document.getElementById('expApproveFilter')||{}).value || '';
-  const items = (_expCurrentList||[]).filter(x => x.status === 'อนุมัติแล้ว' && (sf === 'อนุมัติแล้ว' ? eavPass_(x) : true));
+  const items = (_expCurrentList||[]).filter(x => x.status === 'อนุมัติแล้ว' && !expBgBusy_(x.id) && (sf === 'อนุมัติแล้ว' ? eavPass_(x) : true));   // [EXPBG] ใบที่กำลังบันทึกจ่ายเบื้องหลัง ไม่เข้ารอบใหม่
   const gs = eavPayGroups_(items).filter(g => !onlyKey || g.key === onlyKey);
   if (!gs.length){ toast('ไม่มีรายการรอจ่าย'); return; }
   _eavRun = { q:gs.map(g => ({ key:g.key, payee:g.payee, name:eavGroupName_(g), ids:g.items.map(x => x.id) })), i:0, done:[], skip:[], off:{}, slip:{}, busy:false, err:'' };
@@ -4395,39 +4474,38 @@ function eavRunStep_(){
     + '<div style="text-align:center;font-size:11.5px;color:var(--mu);margin-top:4px;">ไม่มีสลิปก็ยืนยันได้ · แนะนำแนบตอนนี้</div>'
     + (R.err ? '<div style="margin-top:10px;background:rgba(226,59,59,.12);border:1px solid var(--rd);color:var(--rd);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600;">⚠ ' + escHtml(R.err) + '</div>' : '')
     + '<div class="eav-acts"><button class="btn btn-g" ' + (R.busy ? 'disabled' : '') + ' onclick="eavRunSkip()">ข้ามไปก่อน</button><button class="btn btn-p" style="background:var(--grn);border-color:var(--grn);" ' + (on.length && !R.busy ? '' : 'disabled') + ' onclick="eavRunPaid()">' + (R.busy ? '⏳ กำลังบันทึก...' : '✅ จ่ายแล้ว' + (R.i + 1 < n ? ' → รายถัดไป' : '')) + '</button></div>'
-    + '<button class="btn btn-g" style="width:100%;margin-top:8px;" ' + (R.busy ? 'disabled' : '') + ' onclick="eavRunClose()">หยุดไว้ก่อน (รายที่ยืนยันแล้วบันทึกแล้ว)</button>';
+    + '<button class="btn btn-g" style="width:100%;margin-top:8px;" ' + (R.busy ? 'disabled' : '') + ' onclick="eavRunClose()">หยุดไว้ก่อน (รายที่ยืนยันแล้วบันทึกต่อเบื้องหลัง)</button>';
 }
 function eavRunTick(id, on){ if (on) delete _eavRun.off[id]; else _eavRun.off[id] = 1; eavRunStep_(); }
 function eavRunSlip(inp){ const f = inp.files && inp.files[0]; if (!f) return; if (f.size > PK_UP_MAX_ORIG){ toast('ไฟล์ใหญ่เกิน 30MB'); return; } _eavRun.slip[_eavRun.q[_eavRun.i].key] = f; eavRunStep_(); }
 function eavRunSkip(){ _eavRun.skip.push(_eavRun.q[_eavRun.i].name); _eavRun.i++; _eavRun.err = ''; eavRunStep_(); }
-async function eavRunPaid(){
-  const R = _eavRun; if (!R || R.busy) return;
+// [EXPBG 10 ธ.ค. 2026] กด "จ่ายแล้ว" = เข้าคิวบันทึกเบื้องหลัง แล้วไปรายถัดไปทันที (ไม่ต้องรอ Google ~7-12 วิ ต่อราย)
+function eavRunPaid(){
+  const R = _eavRun; if (!R) return;
   const g = R.q[R.i], ids = g.ids.filter(id => !R.off[id]); if (!ids.length) return;
-  R.busy = true; R.err = ''; eavRunStep_();
-  try {
-    let slipData = null;
-    const sf = R.slip[g.key];
-    if (sf){ slipData = await _expFileToBase64(sf); if (slipData.size > PK_UP_MAX) throw new Error('สลิปใหญ่เกิน 5MB'); slipData = await expR2Stage_({ name:slipData.name, mimeType:slipData.mimeType, bytes:slipData.bytes }); }   // [SLIPR2]
-    // ⛔ ใช้คำสั่งเดิม: ≥2 ใบ ผู้รับเดียวกัน = รวบจ่าย (server ตรวจผู้รับซ้ำ) · 1 ใบ = จ่ายใบเดียว · สลิปผูกเฉพาะ id ชุดนี้
-    const r = (ids.length >= 2 && g.payee) ? await call({ action:'pk_expenseBatchPay', ids:ids, slipData:slipData })
-                                           : await call({ action:'pk_expenseMarkPaid', id:ids[0], slipData:slipData });
-    if (!r || !r.ok) throw new Error((r && r.error) || 'บันทึกไม่สำเร็จ');
-    ids.forEach(id => { delete _expQrMap[id]; });   // [EXPQR] จ่ายแล้ว server ลบ QR แล้ว
-    const amt = ids.reduce((s,id) => { const it = (_expCurrentList||[]).find(x => x.id === id); if (it){ it.status = 'จ่ายแล้ว'; return s + (Number(it.amount)||0); } return s; }, 0);
-    R.done.push({ name:g.name, n:ids.length, amt:amt, slip:!!sf });
-    R.busy = false; R.i++; eavRunStep_();
-  } catch(e){ R.busy = false; R.err = (e && e.message) || String(e); eavRunStep_(); }
+  if (expBgAnyBusy_(ids)){ R.err = 'มีใบของรายนี้กำลังบันทึกจ่ายอยู่แล้ว'; eavRunStep_(); return; }
+  const sf = R.slip[g.key] || null;
+  const amt = ids.reduce((s,id) => { const it = (_expCurrentList||[]).find(x => x.id === id); return s + (it ? (Number(it.amount)||0) : 0); }, 0);
+  const d = { name:g.name, n:ids.length, amt:amt, slip:!!sf, st:'wait', err:'' };
+  R.done.push(d);
+  // ⛔ ใช้คำสั่งเดิม: ≥2 ใบ ผู้รับเดียวกัน = รวบจ่าย (server ตรวจผู้รับซ้ำ) · 1 ใบ = จ่ายใบเดียว · สลิปผูกเฉพาะ id ชุดนี้
+  expBgAdd_({ kind:(ids.length >= 2 && g.payee) ? 'batch' : 'pay', ids:ids, file:sf, label:'👤 ' + g.name + ' · ' + ids.length + ' ใบ' + (sf ? ' 🧾' : ''),
+    onDone:function(ok, err){ d.st = ok ? 'ok' : 'fail'; d.err = err || ''; if (_eavRun === R && R.i >= R.q.length) eavRunEnd_(); } });
+  R.err = ''; R.i++; eavRunStep_();
 }
 function eavRunEnd_(){
-  const R = _eavRun, t = R.done.reduce((s,d) => s + d.amt, 0), noSlip = R.done.filter(d => !d.slip).length;
-  document.getElementById('eavPayBody').innerHTML = '<b style="font-size:16px;">✅ รวบจ่ายเสร็จ</b><div class="eav-big">฿' + eavBaht_(t) + '</div>'
-    + '<div style="text-align:center;font-size:12.5px;color:var(--mu);margin-bottom:10px;">จ่ายแล้ว ' + R.done.length + ' ราย' + (R.skip.length ? ' · ข้าม ' + R.skip.length + ' ราย (ยังรอจ่าย)' : '') + '</div><div class="eav-plist">'
-    + R.done.map(d => '<div><span>👤 ' + escHtml(d.name) + ' · ' + d.n + ' ใบ ' + (d.slip ? '🧾' : '<span style="color:var(--amb);">ไม่มีสลิป</span>') + '</span><b>฿' + eavBaht_(d.amt) + '</b></div>').join('')
+  const R = _eavRun, live = R.done.filter(d => d.st !== 'fail'), t = live.reduce((s,d) => s + d.amt, 0), noSlip = live.filter(d => !d.slip).length;
+  const pend = R.done.filter(d => d.st === 'wait').length, bad = R.done.length - live.length;
+  const ic = d => d.st === 'ok' ? '✅' : d.st === 'fail' ? '❌' : '⏳';
+  document.getElementById('eavPayBody').innerHTML = '<b style="font-size:16px;">' + (pend ? '⏳ กำลังบันทึกเบื้องหลัง ' + pend + ' ราย — ปิดหน้าต่างได้เลย' : bad ? '⚠️ รวบจ่ายเสร็จ (มีรายที่ไม่สำเร็จ)' : '✅ รวบจ่ายเสร็จ') + '</b><div class="eav-big">฿' + eavBaht_(t) + '</div>'
+    + '<div style="text-align:center;font-size:12.5px;color:var(--mu);margin-bottom:10px;">ยืนยันจ่าย ' + live.length + ' ราย' + (bad ? ' · <span style="color:var(--rd);">ไม่สำเร็จ ' + bad + ' ราย (ยังรอจ่าย · ลองใหม่ที่ป้ายมุมขวาล่าง)</span>' : '') + (R.skip.length ? ' · ข้าม ' + R.skip.length + ' ราย (ยังรอจ่าย)' : '') + '</div><div class="eav-plist">'
+    + R.done.map(d => '<div><span>' + ic(d) + ' 👤 ' + escHtml(d.name) + ' · ' + d.n + ' ใบ ' + (d.slip ? '🧾' : '<span style="color:var(--amb);">ไม่มีสลิป</span>') + (d.st === 'fail' ? '<br><small style="color:var(--rd);">' + escHtml(d.err) + '</small>' : '') + '</span><b' + (d.st === 'fail' ? ' style="text-decoration:line-through;color:var(--mu);"' : '') + '>฿' + eavBaht_(d.amt) + '</b></div>').join('')
     + R.skip.map(n => '<div><span style="color:var(--mu);">⏭ ' + escHtml(n) + '</span><span></span></div>').join('') + '</div>'
     + (noSlip ? '<div style="margin-top:10px;font-size:12.5px;color:var(--amb);">📎 ' + noSlip + ' รายไม่มีสลิป</div>' : '')
-    + '<button class="btn btn-p" style="width:100%;margin-top:12px;" onclick="eavRunClose()">เสร็จ</button>';
+    + '<button class="btn btn-p" style="width:100%;margin-top:12px;" onclick="eavRunClose()">' + (pend ? 'ปิด (บันทึกต่อเบื้องหลัง)' : 'เสร็จ') + '</button>';
 }
-function eavRunClose(){ const bg = document.getElementById('eavPayModal'); if (bg) bg.classList.remove('on'); const had = _eavRun && _eavRun.done.length; _eavRun = null; if (had) expenseApproveLoad(); else expenseApproveRender(); }
+// [EXPBG] ปิดตอนคิวยังส่ง = ไม่โหลดรายการตอนนี้ (expBgPump_ โหลดให้เองเมื่อคิวว่าง)
+function eavRunClose(){ const bg = document.getElementById('eavPayModal'); if (bg) bg.classList.remove('on'); const had = _eavRun && _eavRun.done.length; _eavRun = null; const busy = _expBgQ.some(j => j.state !== 'fail'); if (had && !busy){ _expBgOkSinceReload = 0; expenseApproveLoad(); } else expenseApproveRender(); }
 
 // ════════ รวบจ่าย (ผู้รับเดียวกัน) ════════
 let _batchMode = false, _batchSel = [], _batchPayee = null, _batchAction = 'pay';
@@ -4528,27 +4606,18 @@ function expenseBatchPayOpen(){
   document.getElementById('expBatchModal').classList.add('on');
 }
 
-async function expenseBatchConfirm(){
-  let slipData = null;
+// [EXPBG 10 ธ.ค. 2026] กดยืนยัน = ปิดหน้าต่างทันที · บันทึกเบื้องหลัง (ดูป้ายมุมขวาล่าง)
+function expenseBatchConfirm(){
+  const ids = _batchSel.slice(); if (!ids.length) return;
+  if (expBgAnyBusy_(ids)){ toast('⏳ มีใบในชุดนี้กำลังบันทึกจ่ายอยู่แล้ว'); return; }
   const fEl = document.getElementById('expBatchSlip');
-  if (fEl && fEl.files && fEl.files[0]){
-    const file = fEl.files[0];
-    if (file.size > PK_UP_MAX_ORIG){ toast('ไฟล์ใหญ่เกิน 30MB'); return; }
-    showLoad('อัปโหลดสลิป...');
-    try { slipData = await _expFileToBase64(file); }   // [IMGSHRINK] ย่อก่อน
-    catch(e){ hideLoad(); toast('อ่านไฟล์ไม่ได้'); return; }
-    if (slipData.size > PK_UP_MAX){ hideLoad(); toast('ไฟล์ใหญ่เกิน 5MB'); return; }
-    slipData = await expR2Stage_({ name:slipData.name, mimeType:slipData.mimeType, bytes:slipData.bytes });   // [SLIPR2]
-  } else { showLoad('รวบจ่าย...'); }
-  try {
-    const r = await call({ action:'pk_expenseBatchPay', ids: _batchSel.slice(), slipData: slipData });
-    hideLoad();
-    if (!r.ok){ toast('❌ ' + (r.error||'ไม่สำเร็จ')); return; }
-    toast('✅ รวบจ่าย ' + r.count + ' ใบ (' + r.batchId + ')');
-    document.getElementById('expBatchModal').classList.remove('on');
-    expenseBatchExit();
-    expenseApproveLoad();
-  } catch(e){ hideLoad(); }
+  const file = (fEl && fEl.files && fEl.files[0]) || null;
+  if (file && file.size > PK_UP_MAX_ORIG){ toast('ไฟล์ใหญ่เกิน 30MB'); return; }
+  const label = 'รวบจ่าย ' + ids.length + ' ใบ' + (_batchPayee ? ' · ' + _batchPayee : '') + (file ? ' 🧾' : '');
+  document.getElementById('expBatchModal').classList.remove('on');
+  expenseBatchExit();
+  expBgAdd_({ kind:'batch', ids:ids, file:file, label:label });
+  toast('⏳ กำลังบันทึก' + label + ' — ทำอย่างอื่นต่อได้เลย');
 }
 
 // reload หน้าที่กำลังเปิดอยู่
@@ -4845,6 +4914,7 @@ async function expenseOwnCancel(id){
 // ════════ ยืนยันจ่าย + แนบสลิป (manager) ════════
 let _expPayId = '';
 function expensePayOpen(id){
+  if (expBgBusy_(id)){ toast('⏳ ใบนี้กำลังบันทึกจ่ายอยู่ — รอสักครู่'); return; }   // [EXPBG]
   _expPayId = id;
   document.getElementById('expPayId').textContent = id;
   document.getElementById('expPaySlip').value = '';
@@ -4853,27 +4923,18 @@ function expensePayOpen(id){
   document.getElementById('expPayModal').classList.add('on');
 }
 function expensePayCancel(){ document.getElementById('expPayModal').classList.remove('on'); _expPayId = ''; }
-async function expensePayConfirm(){
-  let slipData = null;
+// [EXPBG 10 ธ.ค. 2026] กดยืนยัน = ปิดหน้าต่างทันที · ย่อรูป/อัปสลิป/บันทึก ทำเบื้องหลัง (ดูป้ายมุมขวาล่าง)
+function expensePayConfirm(){
+  const id = _expPayId; if (!id) return;
+  if (expBgBusy_(id)){ toast('⏳ ใบนี้กำลังบันทึกจ่ายอยู่แล้ว'); return; }
   const fEl = document.getElementById('expPaySlip');
-  if (fEl && fEl.files && fEl.files[0]){
-    const file = fEl.files[0];
-    if (file.size > PK_UP_MAX_ORIG){ toast('ไฟล์ใหญ่เกิน 30MB'); return; }
-    showLoad('อัปโหลดสลิป...');
-    try { slipData = await _expFileToBase64(file); }   // [IMGSHRINK] ย่อก่อน
-    catch(e){ hideLoad(); toast('อ่านไฟล์ไม่ได้'); return; }
-    if (slipData.size > PK_UP_MAX){ hideLoad(); toast('ไฟล์ใหญ่เกิน 5MB'); return; }
-    slipData = await expR2Stage_({ name:slipData.name, mimeType:slipData.mimeType, bytes:slipData.bytes });   // [SLIPR2]
-  } else { showLoad('บันทึก...'); }
-  try {
-    const r = await call({ action:'pk_expenseMarkPaid', id: _expPayId, slipData: slipData });
-    hideLoad();
-    if (!r.ok){ toast('❌ ' + (r.error||'ไม่สำเร็จ')); return; }
-    toast('✅ จ่ายแล้ว ' + _expPayId);
-    document.getElementById('expPayModal').classList.remove('on');
-    _expPayId = '';
-    expenseReloadActive();
-  } catch(e){ hideLoad(); }
+  const file = (fEl && fEl.files && fEl.files[0]) || null;
+  if (file && file.size > PK_UP_MAX_ORIG){ toast('ไฟล์ใหญ่เกิน 30MB'); return; }
+  const it = (_expCurrentList||[]).find(x => x.id === id);
+  document.getElementById('expPayModal').classList.remove('on');
+  _expPayId = '';
+  expBgAdd_({ kind:'pay', ids:[id], file:file, label: id + (it && it.payee ? ' · ' + it.payee : '') + (file ? ' 🧾' : '') });
+  toast('⏳ กำลังบันทึกจ่าย ' + id + ' — ทำอย่างอื่นต่อได้เลย');
 }
 
 // รับทราบการตีกลับ (เจ้าของใบ) → เคลียร์ badge
@@ -15213,10 +15274,12 @@ async function recordOpenNew(prefill){
       const draft = localStorage.getItem(_recForm.draftKey);
       if (draft) {
         if (confirm('พบ draft ที่บันทึกค้างไว้ — โหลดกลับ?')) {
-          try { Object.assign(_recForm, JSON.parse(draft)); }
+          try { Object.assign(_recForm, JSON.parse(draft)); _recForm.unsaved = true; }
           catch(e) { localStorage.removeItem(_recForm.draftKey); }
-        } else {
+        } else if (confirm('ทิ้งร่างที่ค้างไว้ถาวร?\n(กด Cancel = เก็บร่างไว้ก่อน แล้วเริ่มใบเปล่า)')) {   // [RECCONFIRM] เดิมกด Cancel ครั้งเดียวร่างหายเลย
           localStorage.removeItem(_recForm.draftKey);
+        } else {
+          _recForm.draftKey = null;   // ใบเปล่านี้ไม่เก็บร่าง (กันทับร่างเดิม) · ปิดจะเตือนว่าข้อมูลหาย
         }
       }
     }
@@ -15342,9 +15405,12 @@ async function recordOpenEdit(id){
           _recForm.customer = d.customer || _recForm.customer;
           _recForm.linkedJobId = d.linkedJobId || _recForm.linkedJobId;
           _recForm.entries = d.entries || _recForm.entries;
+          _recForm.unsaved = true;
         } catch(e) { localStorage.removeItem(_recForm.draftKey); }
-      } else {
+      } else if (confirm('ทิ้งร่างที่ค้างไว้ถาวร?\n(กด Cancel = เก็บร่างไว้ก่อน แล้วเปิดใบตามที่บันทึกในระบบ)')) {   // [RECCONFIRM]
         localStorage.removeItem(_recForm.draftKey);
+      } else {
+        _recForm.draftKey = null;   // ไม่ทับร่างเดิม
       }
     }
     document.getElementById('recmTitle').textContent = '📐 แก้ไข — ' + id;
@@ -15364,10 +15430,19 @@ function recordOpenModal(){
   document.getElementById('recmModal').classList.add('on');
 }
 
-function recordCloseModal(){
-  if (_recForm.dirty && _recForm.mode !== 'view') {
-    if (!confirm('มีการแก้ไขที่ยังไม่บันทึก — ปิดเลย?\n(Draft จะถูกเก็บไว้ใน browser)')) return;
-  }
+// [RECCONFIRM 10 ธ.ค. 2026 · เจ้าของสั่ง] ปิด/ยกเลิกใบจดขนาด ต้องกดยืนยันเสมอ (โหมดสร้าง/แก้ไข)
+//  🪤 บั๊กเดิม: autosave ร่างทุก 5 วิ ตั้ง dirty=false → ผ่านไป 5 วิ กด × ปิดได้เลยไม่ถาม · ตอนนี้แยก unsaved (= มีแก้ที่ยังไม่ส่งเข้าระบบ) ไว้ต่างหาก
+//  auto=true (ปิดเองตอนส่งต่อไปใบเสนอราคา) = ถามเฉพาะเมื่อมีแก้ค้าง (พฤติกรรมเดิม)
+function recordCloseNeedAsk_(form, auto){
+  if (!form || form.mode === 'view') return '';
+  const changed = !!(form.dirty || form.unsaved);
+  if (changed) return 'มีการแก้ไขที่ยังไม่บันทึกเข้าระบบ — ปิดใบจดขนาดเลย?\n' + (form.draftKey ? '(ร่างเก็บไว้ในเครื่องนี้ เปิดสร้าง/แก้ใหม่จะถามให้โหลดกลับ)' : '(ข้อมูลที่ยังไม่บันทึกจะหายไป)');
+  return auto ? '' : 'ปิดใบจดขนาด?';
+}
+function recordCloseModal(auto){
+  const ask = recordCloseNeedAsk_(_recForm, auto === true);
+  if (ask && !confirm(ask)) return;
+  if (_recForm.dirty && _recForm.draftKey && _recForm.mode !== 'view') recordSaveDraft_();   // แก้ล่าสุด (< 5 วิ) ยังไม่ถูก autosave → เก็บร่างก่อนปิด
   recordStopAutosave();
   document.getElementById('recmModal').classList.remove('on');
 }
@@ -15653,6 +15728,7 @@ function recordToggleKrachok(idx, opt, el){
 }
 function recordSetRang(idx, val){
   if (!_recForm.entries[idx]) return;
+  if (val === null && _recForm.entries[idx].rang && !confirm('ล้างราง (' + _recForm.entries[idx].rang + ') ของรายการที่ ' + (idx+1) + '?')) return;   // [RECCONFIRM]
   _recForm.entries[idx].rang = val;
   recordOnEntryChange(idx, 'rang', val);
   recordRenderForm();  // re-render to update radio state
@@ -15693,17 +15769,21 @@ function recordStartAutosave(){
   recordStopAutosave();
   _recForm.draftTimer = setInterval(() => {
     if (!_recForm.dirty || !_recForm.draftKey) return;
-    try {
-      localStorage.setItem(_recForm.draftKey, JSON.stringify({
-        customer: _recForm.customer,
-        linkedJobId: _recForm.linkedJobId,
-        entries: _recForm.entries
-      }));
-      _recForm.lastSavedAt = Date.now();
-      _recForm.dirty = false;
-      recordUpdateSaveStatus();
-    } catch(e) {}
+    recordSaveDraft_();
   }, 5000);
+}
+function recordSaveDraft_(){
+  try {
+    localStorage.setItem(_recForm.draftKey, JSON.stringify({
+      customer: _recForm.customer,
+      linkedJobId: _recForm.linkedJobId,
+      entries: _recForm.entries
+    }));
+    _recForm.lastSavedAt = Date.now();
+    _recForm.dirty = false;
+    _recForm.unsaved = true;   // [RECCONFIRM] ร่างอยู่ในเครื่อง ≠ บันทึกเข้าระบบ → ปิดยังต้องถาม
+    recordUpdateSaveStatus();
+  } catch(e) {}
 }
 function recordStopAutosave(){
   if (_recForm.draftTimer) clearInterval(_recForm.draftTimer);
@@ -15961,7 +16041,7 @@ async function recordHandoffToQuote(){
         if (linked.length > 0) {
           if (confirm('มี Quote ที่ผูกกับงานนี้แล้ว ' + linked.length + ' ใบ\n\nกด OK → เปิดอันล่าสุด\nกด Cancel → สร้างใหม่')) {
             const latest = linked.sort((a,b) => b.updatedAt - a.updatedAt)[0];
-            recordCloseModal();
+            recordCloseModal(true);
             quoteOpenEdit(latest.id);
             return;
           }
@@ -15978,7 +16058,7 @@ async function recordHandoffToQuote(){
   }
 
   // ปิด record modal + เปิด quote modal พร้อม prefill
-  recordCloseModal();
+  recordCloseModal(true);
   setTimeout(() => {
     quoteOpenNew({
       customer: _recForm.customer,
@@ -16050,7 +16130,7 @@ async function recordChangeLink(){
 }
 
 async function recordDelete(id){
-  if (!confirm('ลบ record นี้?\n(สามารถกู้คืนได้โดย office)')) return;
+  if (!confirm('ลบใบจดขนาด ' + id + '?\n(ออฟฟิศกู้คืนได้)')) return;
   showLoad('กำลังลบ...');
   try {
     const r = await call({ action:'pk_recordDelete', id });
