@@ -1807,8 +1807,44 @@ function clearCache(actions){
 const CALL_TIMEOUT_MS = 25000;
 const CALL_RETRIES = 1;
 const CALL_RETRY_BACKOFF_MS = 800;
+// [READSAFE 11 ธ.ค. 2026] action "อ่านอย่างเดียว" = ชุดเดียวกับ PK_AUDIT_SKIP_READS ใน Code_ADDON.gs
+//  (tests/slowfix_test.js สแกนแล้วว่าไม่มีคำสั่งเขียนในตัว) → ตัดเวลา + ลองซ้ำได้ + ข้อความไม่ขึ้น "อาจบันทึกไปแล้ว"
+//  เดิมนับแค่ 6 ตัวใน CACHEABLE_ACTIONS → ช่างเปิดรายการงาน (pk_techGetJobs) เน็ตช้า รอ 101 วิ ไม่มีตัด
+//  ⛔ เพิ่มได้เฉพาะตัวที่อยู่ใน PK_AUDIT_SKIP_READS ฝั่ง GAS (tests/readsafe_test.js ตรวจ)
+const PK_READ_ACTIONS = new Set([
+  'pk_gcList','pk_gcGet','pk_cfgList','pk_cfgGet',
+  'pk_bootstrap','pk_getJobs','pk_dashboard','pk_installMonth','pk_outstandingList',
+  'pk_cfPendingList','pk_dayNoteList','pk_listUsers','pk_getLog','pk_getNotifyTarget',
+  'pk_expenseBootstrap','pk_expenseBootstrapApproval','pk_expenseListMy','pk_expQrList','pk_expenseListAll',
+  'pk_expenseMonthSummary','pk_expenseGroupSummary','pk_expenseEmployeeRecon',
+  'pk_wbList','pk_custList','pk_custProfile','pk_quoteFollowupList',
+  'pk_recordGet','pk_recordList','pk_recordListRecentJobs','pk_recordsByJob',
+  'pk_quoteGet','pk_quoteList','pk_quotePriceList','pk_quoteHeaderList',
+  'pk_quoteTrackList','pk_mfList','pk_quoteMetadata','pk_quoteColors','pk_quotesByJob',
+  'pk_poGet','pk_poList','pk_poStockMapList','pk_poStockHistory','pk_poSupplierList',
+  'pk_prodGet','pk_prodList','pk_prodTrackList','pk_jobProdStatus','pk_prodSigGet','pk_glassFileGet',
+  'pk_offcutList','pk_railStockList','pk_railCountList','pk_equipStockList','pk_equipCountList','pk_equipLedgerCheck','pk_equipWoLog',
+  'pk_equipMissedScan','pk_leftoverList',
+  'pk_taskListMine','pk_taskListAll','pk_taskDashboard','pk_slipList','pk_sheetCapStatus',
+  'pk_salesListMy','pk_salesGetMeasureJobs','pk_officeMeasureQueue','pk_getMeasureDetail',
+  'pk_listMeasureDone','pk_techBootstrap','pk_techGetJobs',
+  'pk_managerSalesList','pk_managerSalesReport',
+  'pk_payListEmployees','pk_payListTimeLog','pk_payCalcSalary','pk_paySalaryRuns',
+  'pk_payEmployeesForWage','pk_costListPrices',
+  'pk_checkSlot','pk_queueSuggest','pk_queueAssignPreview','pk_queueScoreTiers',
+  'pk_fillSlotData'
+]);
+// อ่านที่คำนวณหนัก/สแกนทั้งชีต → เพดานยาวกว่า (กันตัดทิ้งตอนที่ Google ยังทำอยู่ตามปกติ)
+const PK_READ_SLOW = new Set(['pk_payCalcSalary','pk_managerSalesReport','pk_expenseEmployeeRecon','pk_expenseMonthSummary',
+  'pk_expenseGroupSummary','pk_queueSuggest','pk_queueAssignPreview','pk_queueScoreTiers','pk_fillSlotData',
+  'pk_equipLedgerCheck','pk_equipMissedScan','pk_sheetCapStatus','pk_getLog']);
+const CALL_TIMEOUT_SLOW_MS = 60000;
 function _callRetrySafe(action){
-  return CACHEABLE_ACTIONS.has(action) || action === 'pk_checkSession' || action === 'pk_login';
+  return CACHEABLE_ACTIONS.has(action) || PK_READ_ACTIONS.has(action) || action === 'pk_checkSession' || action === 'pk_login';
+}
+function _callTimeoutMs(action, retrySafe){
+  if (!retrySafe) return 0;   // ⛔ ทางบันทึก = ไม่ตัด
+  return PK_READ_SLOW.has(action) ? CALL_TIMEOUT_SLOW_MS : CALL_TIMEOUT_MS;
 }
 // [GASBLOCK 9 ธ.ค. 2026] Google บล็อก IP ขาออกของ Cloudflare (หน้า CAPTCHA "unusual traffic") → worker ได้ HTML ไม่ใช่ JSON
 //  = GAS ยังไม่ได้รันคำขอนั้นเลย → ยิงตรงเข้า GAS ปลอดภัย (ไม่ทำซ้ำ) · text/plain = ไม่มี preflight (GAS ตอบ CORS * อยู่แล้ว)
@@ -1946,7 +1982,7 @@ async function call(body, opts){
   let data = null, _lastErr = null;
   const _c0 = Date.now();
   for (let _a = 1; _a <= _maxAttempts; _a++) {
-    try { data = await _fetchCall(body, _retrySafe ? CALL_TIMEOUT_MS : 0); _lastErr = null; break; }
+    try { data = await _fetchCall(body, _callTimeoutMs(body.action, _retrySafe)); _lastErr = null; break; }
     catch(e) { _lastErr = e; if (_a < _maxAttempts) { await new Promise(function(res){ setTimeout(res, CALL_RETRY_BACKOFF_MS * _a); }); } }
   }
   if (_lastErr) {
