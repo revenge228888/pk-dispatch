@@ -100,6 +100,7 @@ table.opt thead th{background:#f7f9f9;text-align:left}
   body.print-glass #detailPanel,body.print-glass #optPanel,body.print-glass #glassCutPanel,body.print-glass #costPanel,body.print-glass #titleDetail,body.print-glass #titleOpt,body.print-glass #titleGlassCut,body.print-glass #titleCost{display:none!important}
   body.print-glasscut #detailPanel,body.print-glasscut #optPanel,body.print-glasscut #glassPanel,body.print-glasscut #costPanel,body.print-glasscut #titleDetail,body.print-glasscut #titleOpt,body.print-glasscut #titleGlass,body.print-glasscut #titleCost{display:none!important}
   body.print-cost #detailPanel,body.print-cost #optPanel,body.print-cost #glassPanel,body.print-cost #glassCutPanel,body.print-cost #titleDetail,body.print-cost #titleOpt,body.print-cost #titleGlass,body.print-cost #titleGlassCut{display:none!important}
+  body.print-detail #sellPanel,body.print-opt #sellPanel,body.print-glass #sellPanel,body.print-glasscut #sellPanel{display:none!important}
   .card{border:1px solid #999;border-radius:6px;padding:8px 10px;margin-bottom:10px;background:#fff;page-break-inside:avoid}
   body.print-opt .card{page-break-inside:auto}
   .card h4{font-size:13px;margin:0 0 6px}
@@ -320,6 +321,16 @@ body.gc-fv #siteBar,body.gc-fv #jobs>.bar-actions,body.gc-fv #gcDelBtn{display:n
     <h3>สรุปต้นทุนวัสดุ</h3>
     <div id="costOut"></div>
   </div>
+  <div class="panel" id="sellPanel">
+    <h3>💵 คำนวณราคาขาย (ตั้งกำไรของงานนี้)</h3>
+    <div class="row" style="display:flex;flex-wrap:wrap;gap:10px;align-items:flex-end">
+      <label>กำไร (%)<br><input id="sellPct" type="text" inputmode="decimal" style="width:80px" placeholder="เช่น 30"></label>
+      <label>คิดกำไรแบบ<br><select id="sellMode"><option value="markup">บวกเพิ่มจากต้นทุน</option><option value="margin">เป็น % ของราคาขาย</option></select></label>
+      <label>ต้นทุนวัสดุที่ใช้<br><select id="sellBase"><option value="full">คิดเต็มเส้น/เต็มแผ่น</option><option value="used">คิดตามที่ใช้จริง</option></select></label>
+      <label>ต้นทุนอื่น เช่น ค่าแรง/อุปกรณ์ (บาท)<br><input id="sellExtra" type="text" inputmode="decimal" style="width:110px" placeholder="0"></label>
+    </div>
+    <div id="sellOut" style="margin-top:10px"></div>
+  </div>
 </section>
 
 </div>
@@ -357,12 +368,14 @@ function renderGlassCut(allGlass){
     const sclass=Object.keys(byClass).sort().map(k=>`<tr><td>${k} นิ้ว</td><td class=r>${byClass[k]}</td></tr>`).join('');
     const gPerSqft=thickPrice(t), tlabel=thickInfo(t).label;
     const sheetSqft=sheetArea/929.0304, glassCost=sheetSqft*gPerSqft;
-    detail.push({color,thick:t,label:tlabel,sqft:sheetSqft,price:gPerSqft,cost:glassCost,sheets:used.length});
+    // [GCSELL] พื้นที่ชิ้นกระจกที่ใช้จริง (ไม่รวมเศษแผ่น · นับเฉพาะชิ้นที่วางลงแผ่นได้ ตรงกับ jobCost)
+    const usedSqft=used.reduce((s,u)=>s+u.placed.reduce((a,p)=>a+p.piece.ref.w*p.piece.ref.h,0),0)/929.0304;
+    detail.push({color,thick:t,label:tlabel,sqft:sheetSqft,price:gPerSqft,cost:glassCost,sheets:used.length,usedSqft,usedCost:usedSqft*gPerSqft});
     sumHtml+=`<h4 style="margin:12px 0 6px">สีกระจก ${color} · หนา ${tlabel}</h4>
     <table class=inner><thead><tr><th>ขนาดแผ่น (นิ้ว)</th><th>จำนวนแผ่น</th></tr></thead><tbody>${sclass}</tbody>
     <tfoot><tr><td class=r><b>รวมแผ่น</b></td><td class=r><b>${used.length}</b></td></tr></tfoot></table>
     <div style="margin-top:6px">พื้นที่กระจกที่ใช้จริง ~<b>${r2(pieceArea/929.0304)}</b> ตร.ฟุต · พื้นที่แผ่นที่สั่ง ~<b>${r2(sheetSqft)}</b> ตร.ฟุต · เศษ ~<b>${wastePct}%</b></div>
-    ${gPerSqft>0?`<div style="margin-top:4px">ต้นทุนกระจก ${color} ${tlabel} = ${r2(sheetSqft)} ตร.ฟุต × ${fmt(gPerSqft)} = <b>${fmt(glassCost)}</b> บาท <span class=muted>(คิดจากแผ่นเต็ม)</span></div>`:`<div class=muted style="margin-top:4px;font-size:12px">ยังไม่ตั้งราคากระจก ${tlabel}/ตร.ฟุต</div>`}
+    ${gPerSqft>0?`<div style="margin-top:4px">ต้นทุนกระจก ${color} ${tlabel} = ${r2(sheetSqft)} ตร.ฟุต × ${fmt(gPerSqft)} = <b>${fmt(glassCost)}</b> บาท <span class=muted>(คิดจากแผ่นเต็ม)</span> · ตามที่ใช้จริง ${r2(usedSqft)} ตร.ฟุต = <b>${fmt(usedSqft*gPerSqft)}</b> บาท</div>`:`<div class=muted style="margin-top:4px;font-size:12px">ยังไม่ตั้งราคากระจก ${tlabel}/ตร.ฟุต</div>`}
     ${oversized.length?`<div class=warn style="margin-top:6px">⚠ ชิ้นเกินทุกแผ่น (ตัดไม่ได้): ${[...new Set(oversized.map(o=>o.label))].join(', ')}</div>`:''}`;
     used.forEach((u,i)=>{
       const sh=u.sheet,m={};
@@ -816,7 +829,7 @@ function renderResults(){
     const modeLabel=colorObj?(colorObj.mode==='กิโล'?('กิโล @'+fmt(colorObj.kg)+' บ./กก.'):'เส้น'):'⚠ ยังไม่ตั้งค่าสีนี้';
     head.innerHTML=`<h3 style="margin:0;color:#1f4e79">🎨 สี: ${color} <span class=muted style="font-weight:400;font-size:13px">(${modeLabel})</span></h3>`;
     opt.appendChild(head);
-    let cBars=0,cUsed=0,cCost=0; const cSummary=[],cUnpriced=[];
+    let cBars=0,cUsed=0,cCost=0,cLen=0,cUsedCost=0; const cSummary=[],cUnpriced=[];
     rails.forEach(rail=>{
       const pieces=byRail[rail];
       const {bins,over}=optimizeRail(pieces,stock,kerf);
@@ -825,6 +838,8 @@ function renderResults(){
       grandRows.push({color,rail,pieces:pieces.length,totalLen:pieces.reduce((s,p)=>s+p.len,0),bins:bins.length,off:bins.length*stock-railUsed});
       const bc=barCost(rail,colorObj), priced=bc>0, railCost=bins.length*bc;
       if(!priced){anyUnpriced=true;cUnpriced.push(rail);} cCost+=railCost;
+      const fitLen=pieces.filter(p=>p.len<=stock).reduce((s,p)=>s+p.len,0);   // [GCSELL] ความยาวที่ตัดใช้จริง (ชิ้นที่ตัดได้)
+      cLen+=fitLen; cUsedCost+=gcUsedRailCost(fitLen,stock,bc);
       cSummary.push(`<tr><td>${rail}</td><td class=r>${pieces.length}</td><td class=r>${bins.length}</td><td class=r>${priced?fmt(bc):'<span class=warn>—</span>'}</td><td class=r>${priced?fmt(railCost):'<span class=warn>ยังไม่ตั้งราคา</span>'}</td></tr>`);
       const rows=bins.map((b,i)=>{
         const used=r2(b.used), off=r2(stock-used), m={};
@@ -839,9 +854,9 @@ function renderResults(){
       opt.appendChild(div);
     });
     gBars+=cBars; gUsed+=cUsed; gStock+=cBars*stock; gAlum+=cCost;
-    alumDetail.push({color,bars:cBars,cost:cCost,configured:!!colorObj,unpricedRails:cUnpriced});
+    alumDetail.push({color,bars:cBars,cost:cCost,configured:!!colorObj,unpricedRails:cUnpriced,usedLen:cLen,usedCost:cUsedCost});
     const sc=document.createElement('div');sc.className='card';
-    sc.innerHTML=`<h4>สรุปสี ${color} — ${cBars} เส้น · ต้นทุนอลู <b>${fmt(cCost)}</b> บาท</h4>
+    sc.innerHTML=`<h4>สรุปสี ${color} — ${cBars} เส้น · ต้นทุนอลู <b>${fmt(cCost)}</b> บาท <span class=muted style="font-weight:400">(ตามที่ใช้จริง ${r2(cLen/100)} ม. = ${fmt(cUsedCost)} บาท)</span></h4>
       <table class="inner"><thead><tr><th>ราง</th><th>ชิ้น</th><th>เส้น</th><th>บาท/เส้น</th><th>รวม (บาท)</th></tr></thead><tbody>${cSummary.join('')}</tbody></table>`;
     opt.appendChild(sc);
   });
@@ -882,7 +897,7 @@ function jobCost(job){
     glassEntries=out;
   }
   // อลูมิเนียม (ราง)
-  let alu=0,aluBars=0,unpriced=false;
+  let alu=0,aluBars=0,unpriced=false,aluUsed=0;
   const byRail={};
   piecesFor(job).forEach(p=>{(byRail[p.rail]=byRail[p.rail]||[]).push({len:p.len});});
   Object.keys(byRail).forEach(rail=>{
@@ -890,62 +905,125 @@ function jobCost(job){
     aluBars+=bins.length;
     const bc=barCost(rail,colorObj);
     if(bc>0)alu+=bins.length*bc; else if(bins.length)unpriced=true;
+    aluUsed+=gcUsedRailCost(byRail[rail].filter(p=>p.len<=stock).reduce((s,p)=>s+p.len,0),stock,bc);   // [GCSELL]
   });
   // กระจก
   const thick=normThick(job.glassThick), price=thickPrice(thick);
-  let glass=0,glassSheets=0;
+  let glass=0,glassSheets=0,glassUsed=0;
   if(sheets.length&&glassEntries.length){
     const agg={}; glassEntries.forEach(s=>{const a=Math.min(s.w,s.h),b=Math.max(s.w,s.h),k=a+'x'+b;(agg[k]=agg[k]||{w:a,h:b,qty:0}).qty+=s.qty;});
     const {used}=optimizeGlass(Object.values(agg),sheets,gkerf);
     glassSheets=used.length;
     const sheetArea=used.reduce((s,u)=>s+u.sheet.w*u.sheet.h,0);
     glass=(sheetArea/929.0304)*price;
+    // [GCSELL] ใช้จริง = พื้นที่ชิ้นที่วางลงแผ่นได้ (ชิ้นเกินแผ่นไม่นับ — เหมือนยอดรวม)
+    glassUsed=(used.reduce((s,u)=>s+u.placed.reduce((a,p)=>a+p.piece.ref.w*p.piece.ref.h,0),0)/929.0304)*price;
   }
-  return {alu:+alu||0,aluBars,glass:+glass||0,glassSheets,unpriced,priceMissing:!(price>0)&&glassEntries.length>0};
+  return {alu:+alu||0,aluBars,glass:+glass||0,glassSheets,unpriced,priceMissing:!(price>0)&&glassEntries.length>0,aluUsed:+aluUsed||0,glassUsed:+glassUsed||0};
+}
+// ---- [GCSELL] ต้นทุนตามที่ใช้จริง + ราคาขายตามกำไร % (14 ธ.ค. 2026 · เจ้าของสั่ง) ----
+// ราง: ใช้จริง = ความยาวที่ตัดใช้ (ซม.) ÷ ความยาวเส้นเต็ม × ราคา/เส้น  (= ราคาต่อเมตร × เมตรที่ใช้)
+function gcUsedRailCost(lenCm,stock,barPrice){return (+stock>0&&+barPrice>0&&+lenCm>0)?(+lenCm/+stock)*(+barPrice):0;}
+function gcNum_(v){const n=parseFloat(normNum(v));return isFinite(n)?n:0;}
+// ตั้งค่าราคาขายของงานนี้ (เก็บใน state.site.sell → บันทึกไปกับงาน)
+function gcSellCfg_(){const s=(state.site&&state.site.sell)||{};return {pct:s.pct==null?'':String(s.pct),mode:s.mode==='margin'?'margin':'markup',base:s.base==='used'?'used':'full',extra:s.extra==null?'':String(s.extra)};}
+// ราคาขาย: markup = ต้นทุน × (1 + %) · margin = ต้นทุน ÷ (1 − %)  (margin ≥ 100% คิดไม่ได้)
+function gcSellPrice(cost,pct,mode){
+  cost=+cost||0;pct=+pct||0;
+  if(mode==='margin'){if(pct>=100)return {ok:false,price:0,profit:0,marginPct:0,markupPct:0};}
+  const price=mode==='margin'?cost/(1-pct/100):cost*(1+pct/100);
+  const profit=price-cost;
+  return {ok:true,price,profit,marginPct:price>0?profit/price*100:0,markupPct:cost>0?profit/cost*100:0};
+}
+var gcLastAluUsed_=0,gcLastGlassUsed_=0,gcLastPerSet_=[];
+function gcSellSyncInputs_(){
+  const c=gcSellCfg_(),set=(id,v)=>{const e=document.getElementById(id);if(e&&document.activeElement!==e&&e.value!==v)e.value=v;};
+  set('sellPct',c.pct);set('sellMode',c.mode);set('sellBase',c.base);set('sellExtra',c.extra);
+}
+function gcRenderSell_(){
+  const el=document.getElementById('sellOut');if(!el)return;
+  gcSellSyncInputs_();
+  const c=gcSellCfg_(),pct=gcNum_(c.pct),extra=gcNum_(c.extra);
+  const full=(+gcLastAlu_||0)+(+gcLastGlass_||0),used=(+gcLastAluUsed_||0)+(+gcLastGlassUsed_||0);
+  const mat=c.base==='used'?used:full,cost=mat+extra;
+  if(!(cost>0)){el.innerHTML='<p class=muted>— ยังไม่มีต้นทุน (กรอกชุดงาน + ตั้งราคาในแท็บราคาก่อน)</p>';return;}
+  const r=gcSellPrice(cost,pct,c.mode);
+  if(!r.ok){el.innerHTML='<p class=warn>⚠ กำไรแบบ "% ของราคาขาย" ต้องน้อยกว่า 100%</p>';return;}
+  const baseTxt=c.base==='used'?'คิดตามที่ใช้จริง':'คิดเต็มเส้น/เต็มแผ่น';
+  let h=`<table class="inner"><tbody>
+    <tr><td>ต้นทุนวัสดุ <span class=muted>(${baseTxt})</span></td><td class=r>${fmt(mat)}</td></tr>
+    ${extra?`<tr><td>ต้นทุนอื่น</td><td class=r>${fmt(extra)}</td></tr>`:''}
+    <tr><td><b>รวมต้นทุน</b></td><td class=r><b>${fmt(cost)}</b></td></tr>
+    <tr><td>กำไร ${fmt(pct)}% <span class=muted>(${c.mode==='margin'?'ของราคาขาย':'บวกจากต้นทุน'})</span></td><td class=r>${fmt(r.profit)}</td></tr>
+    </tbody><tfoot><tr><td class=r><b>ราคาขาย</b></td><td class=r><b style="font-size:17px">${fmt(r.price)}</b></td></tr></tfoot></table>
+    <div class=muted style="font-size:12px;margin-top:4px">กำไร ${fmt(r.profit)} บาท = ${fmt(r2(r.markupPct))}% ของต้นทุน · ${fmt(r2(r.marginPct))}% ของราคาขาย · ยังไม่รวม VAT</div>`;
+  // ราคาขายต่อชุด (ต้นทุนชุดตามฐานที่เลือก × กำไรเดียวกัน · ต้นทุนอื่นไม่กระจายลงชุด)
+  const ps=gcLastPerSet_.filter(s=>(c.base==='used'?s.used:s.tot)>0);
+  if(ps.length){
+    const rows=ps.map(s=>{const sc=c.base==='used'?s.used:s.tot,sr=gcSellPrice(sc,pct,c.mode);return `<tr><td>${s.label}</td><td class=r>${fmt(sc)}</td><td class=r><b>${fmt(sr.price)}</b></td></tr>`;}).join('');
+    h+=`<h4 style="margin:14px 0 6px">ราคาขายต่อชุด <span class=muted style="font-weight:400;font-size:12px">(ต้นทุนตัดแยกทีละชุด · ไม่รวมต้นทุนอื่น)</span></h4>
+      <div class="tbl-scroll"><table class="inner"><thead><tr><th>ชุด</th><th>ต้นทุน (บาท)</th><th>ราคาขาย (บาท)</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  }
+  el.innerHTML=h;
+}
+function gcSellBind_(){
+  const on=(id,ev,k)=>{const e=document.getElementById(id);if(!e)return;e.addEventListener(ev,()=>{
+    if(!state.site)state.site={name:'',mainColor:'',glassColor:''};
+    const s=Object.assign({},state.site.sell||{});
+    s[k]=(k==='pct'||k==='extra')?normNum(e.value):e.value;
+    if((k==='pct'||k==='extra')&&e.value!==s[k])e.value=s[k];
+    state.site.sell=s;save();gcRenderSell_();});};
+  on('sellPct','input','pct');on('sellExtra','input','extra');on('sellMode','change','mode');on('sellBase','change','base');
 }
 function renderCost(alumCost,glassInfo,alumDetail){
   gcLastCost_=0;gcLastAlu_=0;gcLastGlass_=0;   // [GCALC] จำยอดรวมไว้ใส่การ์ดรายการ + ใบผลิต
+  gcLastAluUsed_=0;gcLastGlassUsed_=0;gcLastPerSet_=[];
   const el=document.getElementById('costOut'); if(!el)return;
   const gdet=(glassInfo&&glassInfo.detail)||[];
   const glassCost=gdet.reduce((s,d)=>s+(+d.cost||0),0);
   const det=alumDetail||[];
-  if(!alumCost&&!glassCost&&!det.length&&!gdet.length){el.innerHTML='<p class=muted>— (ยังไม่ตั้งราคา หรือไม่มีงาน)</p>';return;}
+  if(!alumCost&&!glassCost&&!det.length&&!gdet.length){el.innerHTML='<p class=muted>— (ยังไม่ตั้งราคา หรือไม่มีงาน)</p>';gcRenderSell_();return;}
   const total=(+alumCost||0)+glassCost;
   gcLastCost_=total;gcLastAlu_=+alumCost||0;gcLastGlass_=glassCost;
+  const aluUsed=det.reduce((s,d)=>s+(+d.usedCost||0),0),aluUsedLen=det.reduce((s,d)=>s+(+d.usedLen||0),0);
+  const glassUsed=gdet.reduce((s,d)=>s+(+d.usedCost||0),0);
+  gcLastAluUsed_=aluUsed;gcLastGlassUsed_=glassUsed;
   // แถวย่อยต่อสี + วินิจฉัย
   const colorRows=det.map(d=>{
     let note='';
     if(d.color==='(ไม่ระบุสี)')note='<span class=warn>⚠ ชุดงานยังไม่เลือก "สีอลู" ในแท็บงาน</span>';
     else if(!d.configured)note='<span class=warn>⚠ สีนี้ไม่อยู่ในแท็บราคา — เพิ่มสีก่อน</span>';
     else if(d.unpricedRails.length)note=`<span class=warn>⚠ ยังไม่ตั้งราคา ${d.unpricedRails.length} ราง: ${d.unpricedRails.slice(0,4).join(', ')}${d.unpricedRails.length>4?' …':''}</span>`;
-    return `<tr><td style="padding-left:22px" class=muted>— สี ${d.color} (${d.bars} เส้น)</td><td>${note}</td><td class=r>${fmt(d.cost)}</td></tr>`;
+    return `<tr><td style="padding-left:22px" class=muted>— สี ${d.color} (${d.bars} เส้น · ใช้จริง ${r2((+d.usedLen||0)/100)} ม.)</td><td>${note}</td><td class=r>${fmt(d.cost)}</td><td class=r>${fmt(d.usedCost)}</td></tr>`;
   }).join('');
-  const glassRows=gdet.length?gdet.map(d=>`<tr><td><b>กระจก ${d.color?d.color+' ':''}${d.label||d.thick+' มม.'}</b></td><td class=muted>${d.price>0?r2(d.sqft)+' ตร.ฟุต × '+fmt(d.price)+' (แผ่นเต็ม · '+d.sheets+' แผ่น)':'<span class=warn>ยังไม่ตั้งราคากระจก '+(d.label||d.thick+' มม.')+'/ตร.ฟุต (แท็บราคา)</span>'}</td><td class=r><b>${fmt(d.cost)}</b></td></tr>`).join('')
-    :`<tr><td><b>กระจก</b></td><td class=muted>—</td><td class=r><b>0</b></td></tr>`;
-  el.innerHTML=`<table class="inner"><thead><tr><th>รายการ</th><th>รายละเอียด</th><th>บาท</th></tr></thead><tbody>
-    <tr><td><b>อลูมิเนียม (ราง)</b></td><td class=muted>คิดจากเส้นเต็ม แยกตามสี</td><td class=r><b>${fmt(alumCost)}</b></td></tr>
+  const glassRows=gdet.length?gdet.map(d=>`<tr><td><b>กระจก ${d.color?d.color+' ':''}${d.label||d.thick+' มม.'}</b></td><td class=muted>${d.price>0?r2(d.sqft)+' ตร.ฟุต × '+fmt(d.price)+' (แผ่นเต็ม · '+d.sheets+' แผ่น) · ใช้จริง '+r2(+d.usedSqft||0)+' ตร.ฟุต':'<span class=warn>ยังไม่ตั้งราคากระจก '+(d.label||d.thick+' มม.')+'/ตร.ฟุต (แท็บราคา)</span>'}</td><td class=r><b>${fmt(d.cost)}</b></td><td class=r><b>${fmt(d.usedCost)}</b></td></tr>`).join('')
+    :`<tr><td><b>กระจก</b></td><td class=muted>—</td><td class=r><b>0</b></td><td class=r><b>0</b></td></tr>`;
+  el.innerHTML=`<table class="inner"><thead><tr><th>รายการ</th><th>รายละเอียด</th><th>คิดเต็มเส้น/แผ่น (บาท)</th><th>คิดตามที่ใช้จริง (บาท)</th></tr></thead><tbody>
+    <tr><td><b>อลูมิเนียม (ราง)</b></td><td class=muted>เต็มเส้น แยกตามสี · ใช้จริงรวม ${r2(aluUsedLen/100)} ม.</td><td class=r><b>${fmt(alumCost)}</b></td><td class=r><b>${fmt(aluUsed)}</b></td></tr>
     ${colorRows}
     ${glassRows}
-    </tbody><tfoot><tr><td colspan=2 class=r><b>รวมต้นทุนวัสดุ</b></td><td class=r><b>${fmt(total)}</b></td></tr></tfoot></table>
-    <div class=muted style="font-size:12px;margin-top:4px">* ยังไม่รวมค่าลูกฟูก/ค่าแรง/อุปกรณ์อื่น</div>`;
+    </tbody><tfoot><tr><td colspan=2 class=r><b>รวมต้นทุนวัสดุ</b></td><td class=r><b>${fmt(total)}</b></td><td class=r><b>${fmt(aluUsed+glassUsed)}</b></td></tr></tfoot></table>
+    <div class=muted style="font-size:12px;margin-top:4px">* ใช้จริง = ราง: เมตรที่ตัดใช้ × ราคาต่อเมตร (ราคาเส้น ÷ ความยาวเส้น) · กระจก: พื้นที่ชิ้นจริง × ราคา/ตร.ฟุต — ไม่นับเศษ · ยังไม่รวมค่าลูกฟูก/ค่าแรง/อุปกรณ์อื่น</div>`;
   // ---- ต้นทุนต่อชุด (ตัดแยกทีละชุด) ----
   const perSet=[];
   state.jobs.forEach(j=>{
     if(!(+j.W>0&&+j.H>0&&isFinite(+j.W)&&isFinite(+j.H)))return;
     let c; try{c=jobCost(j);}catch(e){return;}
-    perSet.push({label:jobLabel(j),alu:c.alu,glass:c.glass,tot:c.alu+c.glass,unpriced:c.unpriced,priceMissing:c.priceMissing});
+    perSet.push({label:jobLabel(j),alu:c.alu,glass:c.glass,tot:c.alu+c.glass,used:c.aluUsed+c.glassUsed,unpriced:c.unpriced,priceMissing:c.priceMissing});
   });
+  gcLastPerSet_=perSet;
   if(perSet.length){
     const rows=perSet.map(s=>{
       const w=(s.unpriced||s.priceMissing)?' <span class=warn title="บางราง/กระจกยังไม่ตั้งราคา">⚠</span>':'';
-      return `<tr><td>${s.label}${w}</td><td class=r>${fmt(s.alu)}</td><td class=r>${fmt(s.glass)}</td><td class=r><b>${fmt(s.tot)}</b></td></tr>`;
+      return `<tr><td>${s.label}${w}</td><td class=r>${fmt(s.alu)}</td><td class=r>${fmt(s.glass)}</td><td class=r><b>${fmt(s.tot)}</b></td><td class=r>${fmt(s.used)}</td></tr>`;
     }).join('');
-    const sumA=perSet.reduce((a,s)=>a+s.alu,0),sumG=perSet.reduce((a,s)=>a+s.glass,0);
+    const sumA=perSet.reduce((a,s)=>a+s.alu,0),sumG=perSet.reduce((a,s)=>a+s.glass,0),sumU=perSet.reduce((a,s)=>a+s.used,0);
     el.innerHTML+=`<h4 style="margin:16px 0 6px">ต้นทุนต่อชุด <span class=muted style="font-weight:400;font-size:12px">(ตัดแยกทีละชุด)</span></h4>
-      <div class="tbl-scroll"><table class="inner"><thead><tr><th>ชุด</th><th>อลู (บาท)</th><th>กระจก (บาท)</th><th>รวม (บาท)</th></tr></thead><tbody>${rows}</tbody>
-      <tfoot><tr><td class=r><b>รวมทุกชุด (ตัดแยก)</b></td><td class=r><b>${fmt(sumA)}</b></td><td class=r><b>${fmt(sumG)}</b></td><td class=r><b>${fmt(sumA+sumG)}</b></td></tr></tfoot></table></div>
-      <div class=muted style="font-size:12px;margin-top:4px">* คิดแบบตัด/สั่งแยกทีละชุด (standalone) — ผลรวมนี้มักสูงกว่า "รวมต้นทุนวัสดุ" ด้านบน เพราะยอดบน optimize รวมข้ามชุดจึงประหยัดเศษกว่า</div>`;
+      <div class="tbl-scroll"><table class="inner"><thead><tr><th>ชุด</th><th>อลู (บาท)</th><th>กระจก (บาท)</th><th>รวมเต็มเส้น/แผ่น</th><th>รวมใช้จริง</th></tr></thead><tbody>${rows}</tbody>
+      <tfoot><tr><td class=r><b>รวมทุกชุด (ตัดแยก)</b></td><td class=r><b>${fmt(sumA)}</b></td><td class=r><b>${fmt(sumG)}</b></td><td class=r><b>${fmt(sumA+sumG)}</b></td><td class=r><b>${fmt(sumU)}</b></td></tr></tfoot></table></div>
+      <div class=muted style="font-size:12px;margin-top:4px">* คิดแบบตัด/สั่งแยกทีละชุด (standalone) — ผลรวมเต็มเส้นนี้มักสูงกว่า "รวมต้นทุนวัสดุ" ด้านบน เพราะยอดบน optimize รวมข้ามชุดจึงประหยัดเศษกว่า</div>`;
   }
+  gcRenderSell_();
 }
 
 function exportJSON(){
@@ -1043,6 +1121,7 @@ window.addEventListener('DOMContentLoaded',()=>{
   try{const t=localStorage.getItem('pk_cut_tab');if(t&&document.getElementById(t))showTab(t);}catch(e){}
   document.getElementById('addBtn').addEventListener('click',newJob);
   document.getElementById('siteName').addEventListener('input',e=>{state.site.name=e.target.value;save();renderResults();});
+  gcSellBind_();   // [GCSELL] ช่องกำไร % / ฐานต้นทุน / ต้นทุนอื่น (เก็บไปกับงาน)
   document.getElementById('siteColor').addEventListener('change',e=>{state.site.mainColor=e.target.value;save();render();});
   document.getElementById('siteGlassColor').addEventListener('change',e=>{state.site.glassColor=e.target.value;save();render();});
   document.getElementById('optBtn').addEventListener('click',()=>{renderResults();showTab('tab-opt');});
