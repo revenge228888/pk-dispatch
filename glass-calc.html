@@ -334,7 +334,7 @@ body.gc-fv #siteBar,body.gc-fv #jobs>.bar-actions,body.gc-fv #gcDelBtn{display:n
 </section>
 
 </div>
-<script src="glass-formulas.js?v=20261110a"></script>
+<script src="glass-formulas.js?v=20261214a"></script>
 <script>
 // ── [GLWO] แผนตัดกระจก: แยกกลุ่มสี×ความหนา (คนละหนาตัดจากแผ่นเดียวกันไม่ได้) → optimize ต่อกลุ่ม (ย้ายจาก renderGlassCut ตรงตัว) ──
 function gcGlassPlan_(allGlass,sheets,gkerf){
@@ -541,7 +541,7 @@ function renderJobs(){
     else if(isFix)flds.push(fld('แบบ',`<select data-id="${j.id}" data-f="box">
         ${['ธรรมดา','ช่องแสงบน','แบ่งหลายช่อง','ช่องแสงบน+ซอย'].map(b=>`<option ${(j.box||'ธรรมดา')===b?'selected':''}>${b}</option>`).join('')}</select>`));
     else if(!showClear)flds.push(fld('กล่อง/แบบ',`<select data-id="${j.id}" data-f="box">
-        ${(isK?['ติดกล่อง','ไม่ติดกล่อง','ช่องแสงบน/ล่าง']:(is3Track(j.base)?['เสริมเรียบ 3 ด้าน','เสริมเรียบ 4 ด้าน','เสริมกล่อง 1"*4" 3 ด้าน','เสริมกล่อง 1"*4" 4 ด้าน']:['ไม่เสริม','เสริม3','เสริม4'])).map(b=>`<option ${j.box===b?'selected':''}>${b}</option>`).join('')}</select>`));
+        ${(isK?['ติดกล่อง','ไม่ติดกล่อง','ช่องแสงบน/ล่าง','แบ่งหลายช่อง']:(is3Track(j.base)?['เสริมเรียบ 3 ด้าน','เสริมเรียบ 4 ด้าน','เสริมกล่อง 1"*4" 3 ด้าน','เสริมกล่อง 1"*4" 4 ด้าน']:['ไม่เสริม','เสริม3','เสริม4'])).map(b=>`<option ${j.box===b?'selected':''}>${b}</option>`).join('')}</select>`));
     if(!isK&&!isHang&&!isFix&&!is3Track(j.base))flds.push(fld('ช่องแสง',`<select data-id="${j.id}" data-f="clear">
         ${['ไม่มี','บน','ข้าง','ข้าง+บน'].map(o=>`<option ${(j.clear||'ไม่มี')===o?'selected':''}>${o}</option>`).join('')}</select>`));
     flds.push(fld('กว้าง (ซม.)',`<input class="num" value="${j.W??''}" data-id="${j.id}" data-f="W" inputmode="decimal" autocomplete="off">`));
@@ -559,6 +559,7 @@ function renderJobs(){
       else flds.push(fld('ช่องแสงบน สูง h1 (ซม.)',`<input class="num" value="${j.h1??''}" data-id="${j.id}" data-f="h1" inputmode="decimal" autocomplete="off">`));
       flds.push(fld('ซอยช่องแสงบน (n)',`<input class="seq" value="${j.nSlit??2}" data-id="${j.id}" data-f="nSlit" inputmode="numeric" autocomplete="off">`));
     }
+    if(isK&&j.box==='แบ่งหลายช่อง')flds.push(fld('จำนวนช่อง (n)',`<input class="seq" value="${j.nSlit??2}" data-id="${j.id}" data-f="nSlit" inputmode="numeric" autocomplete="off">`));   // [AWNMULTI]
     if(isFix&&(j.box==='แบ่งหลายช่อง'||j.box==='ช่องแสงบน+ซอย'))flds.push(fld('จำนวนช่อง',`<input class="seq" value="${j.nSlit??2}" data-id="${j.id}" data-f="nSlit" inputmode="numeric" autocomplete="off">`));
     if(isFix&&j.box==='ช่องแสงบน+ซอย'){
       const nh=Math.min(20,Math.max(1,parseInt(j.nh)||1));
@@ -671,7 +672,7 @@ function gcJobCalc_(j){
         }
       });
     }
-    let desc = j.type==='บานกระทุ้ง'?('บานกระทุ้ง · '+j.box+(j.box==='ช่องแสงบน/ล่าง'?' · ช่องแสง '+(+j.clearSize):''))
+    let desc = j.type==='บานกระทุ้ง'?('บานกระทุ้ง · '+j.box+(j.box==='ช่องแสงบน/ล่าง'?' · ช่องแสง '+(+j.clearSize):j.box==='แบ่งหลายช่อง'?' · '+awningMultiN(j)+' ช่อง':''))
       : j.type==='บานฟิกซ์'?('บานฟิกซ์ · '+(j.box||'ธรรมดา')+(j.box==='ช่องแสงบน'?' · ช่องแสง '+(+j.clearSize):j.box==='แบ่งหลายช่อง'?' · '+(parseInt(j.nSlit)||2)+' ช่อง':j.box==='ช่องแสงบน+ซอย'?' · '+(parseInt(j.nSlit)||2)+' ช่อง · ช่องแสง '+(Math.min(20,Math.max(1,parseInt(j.nh)||1)))+' ชั้น ('+((j.clearSizes||[]).slice(0,Math.min(20,Math.max(1,parseInt(j.nh)||1))).map(x=>+x||0).join('/'))+')':''))
       : isSideTop(j)?(j.base+' + ช่องแสงข้าง+บน · ซ้าย '+(+j.w1||0)+' ขวา '+(+j.w2||0)+' บน '+(+j.h1||0)+' ซอย '+(parseInt(j.nSlit)||2))
       : isClearTop(j)?(j.base+' + ช่องแสงบน · '+(j.clVariant||'ภายใน')+' · ซอย '+(parseInt(j.nSlit)||4)+' · ช่องแสง '+(+j.clearSize))
@@ -743,6 +744,13 @@ function gcJobWarn_(j){
       if(H-9-4.5*nh-hs.reduce((a,b)=>a+b,0)+1.2<=0){
         return `⚠ ช่องแสงรวมสูงเกิน — บานหลักติดลบ`;
       }
+    }
+    if(j.type==='บานกระทุ้ง'&&j.box==='แบ่งหลายช่อง'){   // [AWNMULTI]
+      const nn=parseInt(j.nSlit);
+      if(!(nn>=2))return `⚠ กรุณากรอก "จำนวนช่อง" (≥2)`;
+      if(nn>20)return `⚠ จำนวนช่องมากเกินไป (สูงสุด 20)`;
+      const d=awningMultiDims(j);
+      if(!(d.w>2.4&&d.h>2.4))return `⚠ จำนวนช่องมากเกินขนาด — บานกระทุ้งแต่ละช่องเล็กเกินไป`;
     }
     if(j.type==='บานฟิกซ์'&&(j.box==='แบ่งหลายช่อง'||j.box==='ช่องแสงบน+ซอย')){
       const nn=parseInt(j.nSlit);
@@ -1159,7 +1167,7 @@ window.addEventListener('DOMContentLoaded',()=>{
 //  อ่านเร็ว: worker /gc-list /gc-get → สำรอง GAS pk_gcList / pk_gcGet · เขียน: GAS pk_gcSave / pk_gcSettingsSave / pk_gcDelete
 //  แยกเก็บ 2 ส่วน: งาน (site+jobs ต่องาน) กับ ราคา/ตั้งค่า (settings+pricing ใช้ร่วมทุกงาน)
 //  ร่างในเครื่อง (pk_gc_draft) กันข้อมูลหายตอนเน็ตหลุด · กันทับด้วย rev (บันทึกจากที่อื่นก่อน = หยุดบันทึก ให้โหลดใหม่)
-const GC_FORMULAS_VER='20261110a';   // ต้องตรงกับ ?v= ของ glass-formulas.js — แก้สูตรแล้ว bump ทั้งสองที่
+const GC_FORMULAS_VER='20261214a';   // ต้องตรงกับ ?v= ของ glass-formulas.js — แก้สูตรแล้ว bump ทั้งสองที่
 const API='https://pk-discord-relay.revenge2288.workers.dev/api';
 const GC_DRAFT_KEY='pk_gc_draft', GC_LAST_KEY='pk_gc_last';
 const GC={ user:null, ready:false, id:'', rev:0, sRev:0, lastProj:'', lastSet:'', timer:null, busy:false, again:false, conflict:false, items:[], fv:null, newFolder:'' };   // fv = [GCFOLD] กำลังดูผลรวมโฟลเดอร์ {name,ids,srcs}
