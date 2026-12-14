@@ -21871,10 +21871,16 @@ function glwOpenCalc(){
 //  หมายเหตุต่อรายการ = ชุดที่ · ตำแหน่ง · ขนาดบานเลื่อนกระจก (+ ชื่องาน) · สีอลู = สีของชุดในหน้าคำนวณ · ขนาดมาจากสำเนาที่หน้าคำนวณบันทึกไว้ (screenSize)
 function glwScreenNote_(x, gcName){ return 'ชุดที่ '+x.seq+(x.pos?' · '+x.pos:'')+' · '+((x.screen&&x.screen.src)||'บานเลื่อน')+' '+x.W+'×'+x.H+(gcName?' · '+gcName:''); }
 function glwScreenItems_(snap, gcName){
-  return ((snap&&snap.sets)||[]).filter(function(x){ return !x.warn && x.screen && x.screen.w>0 && x.screen.h>0; }).map(function(x){
+  var out=[];
+  ((snap&&snap.sets)||[]).filter(function(x){ return !x.warn && x.screen && x.screen.w>0 && x.screen.h>0; }).forEach(function(x){
     // [AWN] ชนิดตามมุ้ง: บานเลื่อน → มุ้งบานเลื่อน · บานกระทุ้ง → มุ้งหน้าต่างบานเปิด (สำเนาเก่าไม่มี type = บานเลื่อน)
-    var it=pkpBlankItem(); it.type=x.screen.type||'มุ้งบานเลื่อน'; it.w=String(x.screen.w); it.h=String(x.screen.h); it.cAlu=x.color||''; it.note=glwScreenNote_(x, gcName); if(pkpSeqOf_({seq:x.seq})) it.seq=pkpSeqOf_({seq:x.seq}); return it;   // [WOSEQ] เลขชุด = หน้าคำนวณ
+    // [AWNMULTI 14 ธ.ค. 2026] บานกระทุ้งแบ่งหลายช่อง: screen.qty = n → n รายการ (หมายเหตุ "ช่อง i/n" · เลขชุดเดิมใส่รายการแรก ที่เหลือระบบต่อเลขให้) · สำเนาเก่าไม่มี qty = 1
+    var q=Math.min(20,Math.max(1,parseInt(x.screen.qty)||1));
+    for(var k=0;k<q;k++){
+      var it=pkpBlankItem(); it.type=x.screen.type||'มุ้งบานเลื่อน'; it.w=String(x.screen.w); it.h=String(x.screen.h); it.cAlu=x.color||''; it.note=glwScreenNote_(x, gcName)+(q>1?' · ช่อง '+(k+1)+'/'+q:''); if(k===0&&pkpSeqOf_({seq:x.seq})) it.seq=pkpSeqOf_({seq:x.seq}); out.push(it);
+    }
   });
+  return out;   // [WOSEQ] เลขชุด = หน้าคำนวณ
 }
 async function glwScreenPull(){
   if(pkpKind==='glass'){ toast('ใช้กับใบผลิตมุ้ง (กด 🧵 มุ้ง ก่อน)'); return; }
