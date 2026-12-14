@@ -1009,19 +1009,21 @@ function renderCost(alumCost,glassInfo,alumDetail){
   state.jobs.forEach(j=>{
     if(!(+j.W>0&&+j.H>0&&isFinite(+j.W)&&isFinite(+j.H)))return;
     let c; try{c=jobCost(j);}catch(e){return;}
-    perSet.push({label:jobLabel(j),alu:c.alu,glass:c.glass,tot:c.alu+c.glass,used:c.aluUsed+c.glassUsed,unpriced:c.unpriced,priceMissing:c.priceMissing});
+    perSet.push({label:jobLabel(j),alu:c.alu,glass:c.glass,tot:c.alu+c.glass,aluUsed:c.aluUsed,glassUsed:c.glassUsed,used:c.aluUsed+c.glassUsed,unpriced:c.unpriced,priceMissing:c.priceMissing});
   });
   gcLastPerSet_=perSet;
   if(perSet.length){
     const rows=perSet.map(s=>{
       const w=(s.unpriced||s.priceMissing)?' <span class=warn title="บางราง/กระจกยังไม่ตั้งราคา">⚠</span>':'';
-      return `<tr><td>${s.label}${w}</td><td class=r>${fmt(s.alu)}</td><td class=r>${fmt(s.glass)}</td><td class=r><b>${fmt(s.tot)}</b></td><td class=r>${fmt(s.used)}</td></tr>`;
+      return `<tr><td>${s.label}${w}</td><td class=r>${fmt(s.alu)}</td><td class=r>${fmt(s.glass)}</td><td class=r><b>${fmt(s.tot)}</b></td><td class=r>${fmt(s.aluUsed)}</td><td class=r>${fmt(s.glassUsed)}</td><td class=r><b>${fmt(s.used)}</b></td></tr>`;
     }).join('');
-    const sumA=perSet.reduce((a,s)=>a+s.alu,0),sumG=perSet.reduce((a,s)=>a+s.glass,0),sumU=perSet.reduce((a,s)=>a+s.used,0);
-    el.innerHTML+=`<h4 style="margin:16px 0 6px">ต้นทุนต่อชุด <span class=muted style="font-weight:400;font-size:12px">(ตัดแยกทีละชุด)</span></h4>
-      <div class="tbl-scroll"><table class="inner"><thead><tr><th>ชุด</th><th>อลู (บาท)</th><th>กระจก (บาท)</th><th>รวมเต็มเส้น/แผ่น</th><th>รวมใช้จริง</th></tr></thead><tbody>${rows}</tbody>
-      <tfoot><tr><td class=r><b>รวมทุกชุด (ตัดแยก)</b></td><td class=r><b>${fmt(sumA)}</b></td><td class=r><b>${fmt(sumG)}</b></td><td class=r><b>${fmt(sumA+sumG)}</b></td><td class=r><b>${fmt(sumU)}</b></td></tr></tfoot></table></div>
-      <div class=muted style="font-size:12px;margin-top:4px">* คิดแบบตัด/สั่งแยกทีละชุด (standalone) — ผลรวมเต็มเส้นนี้มักสูงกว่า "รวมต้นทุนวัสดุ" ด้านบน เพราะยอดบน optimize รวมข้ามชุดจึงประหยัดเศษกว่า</div>`;
+    const sum=k=>perSet.reduce((a,s)=>a+(+s[k]||0),0);
+    // [GCSELL] ต่อชุด: เต็มเส้น/แผ่น (ตัดแยกทีละชุด) | ตามที่ใช้จริง (อลู/กระจก/รวม — รวมทุกชุด = ยอดใช้จริงด้านบน)
+    el.innerHTML+=`<h4 style="margin:16px 0 6px">ต้นทุนต่อชุด</h4>
+      <div class="tbl-scroll"><table class="inner"><thead><tr><th rowspan=2>ชุด</th><th colspan=3>คิดเต็มเส้น/แผ่น (ตัดแยกทีละชุด)</th><th colspan=3>คิดตามที่ใช้จริง</th></tr>
+      <tr><th>อลู</th><th>กระจก</th><th>รวม</th><th>อลู</th><th>กระจก</th><th>รวม</th></tr></thead><tbody>${rows}</tbody>
+      <tfoot><tr><td class=r><b>รวมทุกชุด</b></td><td class=r><b>${fmt(sum('alu'))}</b></td><td class=r><b>${fmt(sum('glass'))}</b></td><td class=r><b>${fmt(sum('tot'))}</b></td><td class=r><b>${fmt(sum('aluUsed'))}</b></td><td class=r><b>${fmt(sum('glassUsed'))}</b></td><td class=r><b>${fmt(sum('used'))}</b></td></tr></tfoot></table></div>
+      <div class=muted style="font-size:12px;margin-top:4px">* เต็มเส้น/แผ่น คิดแบบตัด/สั่งแยกทีละชุด — ผลรวมมักสูงกว่า "รวมต้นทุนวัสดุ" ด้านบน เพราะยอดบน optimize รวมข้ามชุดจึงประหยัดเศษกว่า · ใช้จริง ไม่ขึ้นกับการตัด → รวมทุกชุดเท่ากับยอดใช้จริงด้านบน</div>`;
   }
   gcRenderSell_();
 }
