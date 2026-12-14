@@ -249,6 +249,26 @@ function kraToongClearPieces(job){
   ];
   return out.concat(awningPieces(Wp,Hp,'ไม่ติดกล่อง'));
 }
+// [AWNMULTI 14 ธ.ค. 2026 เจ้าของกำหนด] บานกระทุ้ง แบ่งหลายช่อง (n ช่อง)
+//  กล่องเรียบ: H ×2 · H−9 ×(n−1) (เสาแบ่ง) · W−9 ×2
+//  แต่ละช่อง = บานกระทุ้งไม่ติดกล่อง ขนาด w=(W−9−(n−1)×4.5)/n−0.3 · h=(H−9)−0.3 · ×n
+//  กระจก = กระจกบานกระทุ้งไม่ติดกล่องของ w×h (w−9.5 × h−9.5) ×n · มุ้ง: ยังไม่เปิด (รอเจ้าของยืนยันสูตร)
+function awningMultiN(job){return Math.min(20,Math.max(2,parseInt(job.nSlit)||2));}
+function awningMultiDims(job){
+  const W=+job.W,H=+job.H,n=awningMultiN(job);
+  return {n,w:r2((W-9-(n-1)*4.5)/n-0.3),h:r2((H-9)-0.3)};
+}
+function awningMultiPieces(job){
+  const W=+job.W,H=+job.H,{n,w,h}=awningMultiDims(job),out=[];
+  const push=(rail,len,q)=>{for(let i=0;i<q;i++)out.push({rail,len:r2(len)});};
+  push('กล่องเรียบ',H,2);push('กล่องเรียบ',H-9,n-1);push('กล่องเรียบ',W-9,2);
+  for(let i=0;i<n;i++)awningPieces(w,h,'ไม่ติดกล่อง').forEach(p=>out.push(p));
+  return out;
+}
+function awningMultiGlass(job){
+  const {n,w,h}=awningMultiDims(job);
+  return [Object.assign({},awningGlass(w,h,'ไม่ติดกล่อง'),{label:'กระจกบานกระทุ้ง',qty:n})];
+}
 // บานเลื่อนรางแขวน (เดี่ยว / แยกกลาง) · box='ไม่เสริม'|'เสริมกล่อง 2 ด้าน'
 // กล่อง 1.6"×1.6" (ข้าง) = H+8.8 · จำนวน: แยกกลาง=2 เสมอ · เดี่ยว ไม่เสริม=1 / เสริมกล่อง 2 ด้าน=2
 function hangPieces(base,W,H,box){
@@ -431,6 +451,8 @@ const GC_FORMULAS=[
     probes:['ธรรมดา','ช่องแสงบน','แบ่งหลายช่อง','ช่องแสงบน+ซอย'].map(box=>({type:'บานฟิกซ์',box,clearSize:40,nSlit:3,W:100,H:200})) },
   { key:'awningClear', label:'บานกระทุ้ง ช่องแสงบน/ล่าง', match:j=>j.type==='บานกระทุ้ง'&&j.box==='ช่องแสงบน/ล่าง', pieces:j=>kraToongClearPieces(j).concat(screenPieces(j)), glass:awningClearGlass,
     probes:[{type:'บานกระทุ้ง',box:'ช่องแสงบน/ล่าง',clearSize:40,W:100,H:200},{type:'บานกระทุ้ง',box:'ช่องแสงบน/ล่าง',clearSize:40,W:100,H:200,screen:'พร้อมมุ้ง'}] },
+  { key:'awningMulti', label:'บานกระทุ้ง แบ่งหลายช่อง', match:j=>j.type==='บานกระทุ้ง'&&j.box==='แบ่งหลายช่อง', pieces:awningMultiPieces, glass:awningMultiGlass,
+    probes:[{type:'บานกระทุ้ง',box:'แบ่งหลายช่อง',nSlit:3,W:200,H:120}] },
   { key:'awning', label:'บานกระทุ้ง', match:j=>j.type==='บานกระทุ้ง', pieces:j=>awningPieces(+j.W,+j.H,j.box).concat(screenPieces(j)), glass:j=>[awningGlass(+j.W,+j.H,j.box)],
     probes:['ติดกล่อง','ไม่ติดกล่อง'].map(box=>({type:'บานกระทุ้ง',box,clearSize:40,W:100,H:200})).concat([{type:'บานกระทุ้ง',box:'ติดกล่อง',clearSize:40,W:100,H:200,screen:'พร้อมมุ้ง'}]) },
   { key:'hang', label:'รางแขวน', match:j=>j.base==='รางแขวน', pieces:j=>hangPieces(j.base,+j.W,+j.H,j.box), glass:gcSideTopFirst_(hangGlass),
