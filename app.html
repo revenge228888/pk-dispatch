@@ -1837,7 +1837,7 @@ const CALL_RETRY_BACKOFF_MS = 800;
 //  เดิมนับแค่ 6 ตัวใน CACHEABLE_ACTIONS → ช่างเปิดรายการงาน (pk_techGetJobs) เน็ตช้า รอ 101 วิ ไม่มีตัด
 //  ⛔ เพิ่มได้เฉพาะตัวที่อยู่ใน PK_AUDIT_SKIP_READS ฝั่ง GAS (tests/readsafe_test.js ตรวจ)
 const PK_READ_ACTIONS = new Set([
-  'pk_gcList','pk_gcGet','pk_cfgList','pk_cfgGet',
+  'pk_gcList','pk_gcGet','pk_cfgList','pk_cfgGet','pk_ledgerList',
   'pk_bootstrap','pk_getJobs','pk_dashboard','pk_installMonth','pk_outstandingList',
   'pk_cfPendingList','pk_dayNoteList','pk_listUsers','pk_getLog','pk_getNotifyTarget',
   'pk_expenseBootstrap','pk_expenseBootstrapApproval','pk_expenseListMy','pk_expQrList','pk_expenseListAll',
@@ -2277,6 +2277,7 @@ function renderOfficeShell(){
           ${CURRENT_USER.role === 'manager' ? `<a class="sidebar-item" data-tab="taskmgr" href="#tab=taskmgr" onclick="return pkNavTab(event,'taskmgr',this,setTab)"><span class="sidebar-ico"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="17" rx="2"/><path d="M9 3h6v3H9zM9 13l2 2 4-4"/></svg></span><span class="sidebar-label">มอบหมายงาน</span><span id="tmgrBadge" class="exp-badge"></span></a>` : ''}
 
           <div class="sidebar-group">การเงิน</div>
+          ${CURRENT_USER.role === 'manager' ? `<a class="sidebar-item" data-tab="ledger" href="#tab=ledger" onclick="return pkNavTab(event,'ledger',this,setTab)"><span class="sidebar-ico">💰</span><span class="sidebar-label">สมุดยอดขาย</span></a>` : ''}
           <a class="sidebar-item" data-tab="expensesubmit" href="#tab=expensesubmit" onclick="return pkNavTab(event,'expensesubmit',this,setTab)"><span class="sidebar-ico"><svg viewBox="0 0 24 24"><path d="M12 20V5M5 12l7-7 7 7"/></svg></span><span class="sidebar-label">ตั้งเบิก</span></a>
           <a class="sidebar-item" data-tab="expensemy" href="#tab=expensemy" onclick="return pkNavTab(event,'expensemy',this,setTab)"><span class="sidebar-ico"><svg viewBox="0 0 24 24"><path d="M5 3h14v18l-3-2-2 2-2-2-2 2-2-2-3 2z"/><path d="M8 8h8M8 12h8"/></svg></span><span class="sidebar-label">เบิกของฉัน</span><span id="expMyBadge" class="exp-badge"></span></a>
           ${CURRENT_USER.role === 'manager' ? `<a class="sidebar-item" data-tab="expenseapprove" href="#tab=expenseapprove" onclick="return pkNavTab(event,'expenseapprove',this,setTab)"><span class="sidebar-ico"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M8 12l3 3 5-6"/></svg></span><span class="sidebar-label">อนุมัติเบิก</span><span id="expApproveBadge" class="exp-badge"></span></a>
@@ -2915,6 +2916,7 @@ function renderOfficeShell(){
 
       <div id="tabMap" style="display:none"></div>
       <div id="tabGlasscalc" style="display:none"></div>
+      <div id="tabLedger" style="display:none"></div>
       <div id="tabCatalog" style="display:none"></div><!-- [CATALOG] -->
       <div id="tabSlips" style="display:none"></div>
       <div id="tabPayees" style="display:none"></div>
@@ -5825,6 +5827,22 @@ function gcalcTabInit(){
   }
   setTimeout(gcalcTabResize_,0);
 }
+// ── [SALES 17 ธ.ค. 2026] 💰 สมุดยอดขาย (ผู้จัดการคนเดียว) — หน้าแยก sales.html ฝังใน iframe (แบบเดียวกับคำนวณกระจก) ──
+function ledgerTabResize_(){
+  const f=document.getElementById('ledgerFrame'),box=document.getElementById('tabLedger');
+  if(!f||!box||box.style.display==='none')return;
+  const top=Math.max(0,f.getBoundingClientRect().top);
+  f.style.height='calc('+(window.CSS&&CSS.supports('height','100dvh')?'100dvh':window.innerHeight+'px')+' - '+top+'px)';
+}
+function ledgerTabInit(){
+  if(!CURRENT_USER||CURRENT_USER.role!=='manager')return;
+  const box=document.getElementById('tabLedger');if(!box)return;
+  if(!document.getElementById('ledgerFrame')){
+    box.innerHTML='<div style="display:flex;gap:12px;align-items:center;padding:6px 10px;font-size:13px"><a href="sales.html" target="_blank" rel="noopener">↗ เปิดเต็มจอ</a></div><iframe id="ledgerFrame" src="sales.html?embed=1" style="width:100%;border:0;display:block;min-height:480px" title="สมุดยอดขาย"></iframe>';
+    window.addEventListener('resize',ledgerTabResize_);
+  }
+  setTimeout(ledgerTabResize_,0);
+}
 function gcalcTabReload_(){const f=document.getElementById('gcalcFrame');if(f)f.src='glass-calc.html?embed=1';}
 function mapTabReload_(){const f=document.getElementById('mapTabFrame');if(f)f.src='map.html?embed=1';}
 // [CATALOG] One iframe per shell, same viewport sizing and lifetime as GlassCalc.
@@ -5848,7 +5866,7 @@ async function catTabCopy_(){
   try{await navigator.clipboard.writeText(catUrl);toast('คัดลอกลิงก์แล้ว');}catch(e){toast(catUrl);}
 }
 function setTab(t, btn){
-  ['Dash','Access','Gpssetup','Booking','Jobs','Customers','Followup','Assign','Cfqueue','Qtrack','Records','Quotes','Salesreport','Expensesubmit','Expensemy','Expenseapprove','Employees','Timelog','Production','Summary','Payroll','Outstanding','Payees','Mytasks','Taskmgr','Slips','Map','Sheetcap','Usermgr','Prodtrack','Railstock','Costedit','Equipstock','Quoteprice','Quoteheader','Po','Glasscalc','Sysconfig','Catalog','Mf'].forEach(x => {
+  ['Dash','Access','Gpssetup','Booking','Jobs','Customers','Followup','Assign','Cfqueue','Qtrack','Records','Quotes','Salesreport','Expensesubmit','Expensemy','Expenseapprove','Employees','Timelog','Production','Summary','Payroll','Outstanding','Payees','Mytasks','Taskmgr','Slips','Map','Sheetcap','Usermgr','Prodtrack','Railstock','Costedit','Equipstock','Quoteprice','Quoteheader','Po','Glasscalc','Ledger','Sysconfig','Catalog','Mf'].forEach(x => {
     const el = document.getElementById('tab'+x); if (el) el.style.display = 'none';
   });
   const tgt = document.getElementById('tab'+t.charAt(0).toUpperCase()+t.slice(1));
@@ -5882,6 +5900,7 @@ function setTab(t, btn){
   if (t === 'slips') slpInit();
   if (t === 'map') mapTabInit();
   if (t === 'glasscalc') gcalcTabInit();
+  if (t === 'ledger') ledgerTabInit();   // [SALES]
   if (t === 'catalog') catTabInit(); // [CATALOG]
   mapTabMessage_(t === 'map' ? 'resume' : 'pause');
   if (t === 'sheetcap') shcInit();
