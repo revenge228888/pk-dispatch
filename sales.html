@@ -1,0 +1,685 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>สมุดยอดขาย — PK Dispatch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!--
+  [SALES 17 ธ.ค. 2026] 💰 สมุดยอดขาย (แทนไฟล์ Excel "ยอดขาย-สถานะงาน") — ผู้จัดการคนเดียว
+  ฝังใน app.html แท็บ ledger (iframe) · session จาก localStorage pk_user (เหมือน glass-calc.html)
+  อ่าน: worker /ledger-list → ทางสำรอง GAS pk_ledgerList · เขียน: GAS pk_ledgerAdd / pk_ledgerSet (ทีละช่อง เบื้องหลัง) / pk_ledgerDelete
+  สูตรเงิน (เจ้าของยืนยัน 17 ธ.ค. 2026 · ห้ามเปลี่ยนโดยไม่ถาม):
+    ยอดที่ต้องชำระ = ยอดก่อน VAT · VAT = 7% (พิมพ์ทับได้) · ยอดรวม = ยอด + VAT · ยอดคงค้าง = ยอดรวม − มัดจำ
+    สรุปรายเดือน "ยอดขาย" = ยอดก่อน VAT (เหมือนไฟล์เดิม)
+  Export: คอลัมน์ A–U ตามไฟล์ "ยอดขาย-สถานะงาน โครง.xlsx" · วันที่เป็นปี พ.ศ. (ไฟล์เดิมเก็บปี 2570 ตรง ๆ สูตร DATE(2570,..) จึงใช้ได้)
+  ⚠ ไฟล์ CRLF + ไทย — แก้ด้วย Edit tool เท่านั้น
+-->
+<style>
+:root{--bg:#E9E1D3;--surf:#FFFDF9;--surf2:#F4EEE2;--bdr:rgba(120,96,72,.22);--acc:#B5653F;--acc-t:rgba(181,101,63,.13);
+--grn:#1A8A54;--grn-t:rgba(31,164,99,.12);--rd:#C92F2F;--rd-t:rgba(226,59,59,.1);--blu:#2F63C6;--blu-t:rgba(47,115,230,.1);
+--amb:#A44C07;--amb-t:rgba(180,83,9,.12);--tx:#382C23;--mu:#6F5D49}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--tx);font:15px/1.5 Anuphan,Sarabun,system-ui,sans-serif}
+button,select,input{font:inherit;color:inherit}
+.wrap{max-width:1500px;margin:0 auto;padding:14px max(14px,2vw) 40px}
+h1{font-size:clamp(24px,3vw,34px);line-height:1.1;margin:2px 0 4px}
+.sub{color:var(--mu);margin:0 0 12px;font-size:14px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:12px}
+.kpi{background:var(--surf);border:1px solid var(--bdr);border-radius:12px;padding:8px 14px}
+.kpi small{display:block;color:var(--mu);font-size:13px}
+.kpi b{font-size:22px;font-variant-numeric:tabular-nums}
+.kpi.red b{color:var(--rd)}.kpi.grn b{color:var(--grn)}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:8px}
+.seg{display:inline-flex;border:1px solid var(--bdr);border-radius:10px;overflow:hidden;background:var(--surf)}
+.seg button{border:0;background:none;padding:8px 13px;min-height:40px;cursor:pointer;color:var(--mu)}
+.seg button.on{background:var(--acc);color:#fff;font-weight:600}
+.seg .n{font-size:12px;opacity:.8;margin-left:4px}
+select,input[type=search],input[type=text],input[type=number]{background:var(--surf);border:1px solid var(--bdr);border-radius:10px;padding:7px 10px;min-height:40px;font-size:16px}
+input[type=search]{width:230px}
+.btn{border:1px solid var(--bdr);background:var(--surf);border-radius:10px;padding:7px 13px;min-height:40px;cursor:pointer}
+.btn.p{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+.btn:disabled{opacity:.5;cursor:default}
+.btn:focus-visible,select:focus-visible,input:focus-visible,.seg button:focus-visible{outline:2px solid var(--blu);outline-offset:1px}
+.sp{flex:1}
+.fl{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}
+.ftag{font-size:13px;background:var(--blu-t);color:var(--blu);border-radius:99px;padding:3px 10px;border:0;cursor:pointer}
+.grid{background:var(--surf);border:1px solid var(--bdr);border-radius:12px;overflow:auto;max-height:66vh}
+table.t{border-collapse:separate;border-spacing:0;font-size:13.5px;width:max-content;min-width:100%}
+.t th,.t td{border-right:1px solid var(--bdr);border-bottom:1px solid var(--bdr);padding:0;white-space:nowrap}
+.t thead th{position:sticky;top:0;background:var(--surf2);z-index:2;font-weight:600;text-align:left}
+.t th .h{display:flex;align-items:center;gap:4px;padding:6px 8px}
+.t th .fbtn{border:0;background:none;cursor:pointer;color:var(--mu);padding:2px 5px;border-radius:4px;font-size:12px}
+.t th .fbtn.on{background:var(--blu);color:#fff}
+.t th.rn,.t td.rn{background:var(--surf2);color:var(--mu);text-align:center;width:40px;font-size:12px}
+.t td .c{padding:5px 8px;min-height:29px;outline:none}
+.t td.num .c{text-align:right;font-variant-numeric:tabular-nums}
+.t td.calc{background:var(--acc-t)}
+.t td:focus-within{box-shadow:inset 0 0 0 2px var(--blu)}
+.t tr.cancel td .c{color:var(--mu)}
+.t tr.due td.rn{background:var(--rd-t);color:var(--rd)}
+.t tr.pend td.rn{background:var(--amb-t);color:var(--amb)}
+.t td.wide .c{max-width:280px;overflow:hidden;text-overflow:ellipsis}
+.t td.mid .c{max-width:170px;overflow:hidden;text-overflow:ellipsis}
+.t select{border:0;background:none;min-height:0;padding:0;font-size:13.5px;max-width:170px}
+.t tfoot td{position:sticky;bottom:0;background:var(--surf2);font-weight:700;z-index:1}
+.t tfoot td .c{font-variant-numeric:tabular-nums}
+.st-print{background:#FFFF00!important;color:#111}.st-wait{background:#00B0F0!important;color:#111}.st-cancel{background:#FF0000!important;color:#fff}.st-due{background:#FFC000!important;color:#111}
+.auto{color:var(--mu);font-style:italic}.man{font-size:11px;color:var(--acc);margin-left:4px}
+.rst{border:0;background:none;color:var(--blu);cursor:pointer;font-size:12px;padding:0 3px}
+.lk{font-size:11px;color:var(--grn);margin-left:4px}.amb{font-size:12px;color:var(--amb)}.mu{color:var(--mu);font-size:12px}
+.pill{display:inline-block;padding:0 8px;border-radius:99px;font-size:12px}
+.p-done{background:var(--grn-t);color:var(--grn)}.p-due{background:var(--rd-t);color:var(--rd)}
+.note{font-size:13px;color:var(--mu);margin:6px 2px}
+.cols{display:grid;grid-template-columns:minmax(0,1.4fr) minmax(0,1fr);gap:14px;margin-top:14px}
+@media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
+.card{background:var(--surf);border:1px solid var(--bdr);border-radius:12px;padding:12px 16px}
+.card h2{font-size:17px;margin:0 0 8px}
+.mrow{display:grid;grid-template-columns:52px minmax(0,1fr) 110px;gap:8px;align-items:center;font-size:13px;margin:3px 0}
+.mbar{display:flex;height:15px;border-radius:4px;overflow:hidden;background:var(--surf2)}
+.mbar i{display:block;height:100%}
+.mv{text-align:right;font-variant-numeric:tabular-nums}
+.leg{display:flex;gap:14px;font-size:13px;color:var(--mu);margin-bottom:6px;flex-wrap:wrap}
+.leg i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.due ul{list-style:none;margin:0;padding:0}
+.due li{display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px dashed var(--bdr);font-size:14px}
+.age{font-size:12px;color:var(--rd)}
+dialog{border:1px solid var(--bdr);border-radius:14px;background:var(--surf);color:var(--tx);padding:0;max-width:min(720px,94vw);width:100%}
+dialog::backdrop{background:rgba(0,0,0,.45)}
+.dh{padding:12px 16px;border-bottom:1px solid var(--bdr);display:flex;align-items:center;gap:8px}
+.dh b{font-size:18px}
+.db{padding:12px 16px;display:grid;gap:10px}
+.df{padding:10px 16px;border-top:1px solid var(--bdr);display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
+.opt{display:flex;gap:8px;flex-wrap:wrap}
+.opt label{display:flex;gap:8px;align-items:center;border:1px solid var(--bdr);border-radius:10px;padding:7px 12px;min-height:42px;cursor:pointer}
+.fgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:8px 12px}
+.fgrid label{display:grid;gap:3px;font-size:13px;color:var(--mu)}
+.fgrid input,.fgrid select{width:100%}
+.pop{position:fixed;z-index:30;background:var(--surf);border:1px solid var(--bdr);border-radius:12px;box-shadow:0 10px 30px rgba(0,0,0,.2);padding:10px;min-width:230px;max-height:340px;overflow:auto;font-size:14px}
+.pop label{display:flex;gap:8px;align-items:center;padding:4px;cursor:pointer}
+.pop .pa{display:flex;gap:6px;margin-top:8px}
+.dock{position:fixed;right:14px;bottom:14px;z-index:40;background:var(--surf);border:1px solid var(--bdr);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.18);padding:8px 12px;font-size:14px;display:none;gap:8px;align-items:center;flex-wrap:wrap;max-width:94vw}
+.dock.on{display:flex}
+.dock.err{border-color:var(--rd)}
+.toast{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);background:var(--tx);color:var(--bg);padding:9px 16px;border-radius:10px;font-size:14px;opacity:0;transition:opacity .2s;pointer-events:none;z-index:50;max-width:92vw}
+.toast.on{opacity:1}
+.empty{padding:40px 16px;text-align:center;color:var(--mu)}
+.deny{max-width:520px;margin:60px auto;text-align:center;background:var(--surf);border:1px solid var(--bdr);border-radius:14px;padding:30px}
+body.embed .wrap{padding-top:8px}
+@media(max-width:600px){input[type=search]{width:100%}}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap" id="app">
+  <div class="empty" id="boot">กำลังโหลดสมุดยอดขาย…</div>
+</div>
+<div class="dock" id="dock"></div>
+<div class="toast" id="toast"></div>
+
+<dialog id="addDlg">
+  <form method="dialog" id="addForm">
+    <div class="dh"><b>เพิ่มใบจอง</b><span class="sp"></span><button class="btn" type="button" data-close>ปิด</button></div>
+    <div class="db"><div class="fgrid">
+      <label>วันที่เปิดใบจอง<input type="text" id="aOpen" placeholder="วัน/เดือน/ปี พ.ศ."></label>
+      <label>วันที่นัดติดตั้ง<input type="text" id="aInst" placeholder="วัน/เดือน/ปี พ.ศ."></label>
+      <label>ชื่อลูกค้า<input type="text" id="aName"></label>
+      <label>เบอร์โทร<input type="text" id="aTel" inputmode="tel"></label>
+      <label style="grid-column:1/-1">ที่อยู่<input type="text" id="aAddr"></label>
+      <label>เลขที่ใบจอง<input type="text" id="aNo"></label>
+      <label>ประเภทลูกค้า<select id="aType"></select></label>
+      <label>ยอดที่ต้องชำระ (ก่อน VAT)<input type="text" id="aTotal" inputmode="decimal"></label>
+      <label>งาน VAT<select id="aVat"><option value="">ไม่ VAT</option><option value="1">VAT 7%</option></select></label>
+      <label>มัดจำ<input type="text" id="aDep" inputmode="decimal"></label>
+      <label>วันที่รับมัดจำ<input type="text" id="aDepDate" placeholder="วัน/เดือน/ปี พ.ศ."></label>
+      <label>ช่องทางการชำระเงิน<select id="aPay1"></select></label>
+      <label>ผู้รับงาน<input type="text" id="aTaker" list="takerList"></label>
+    </div><datalist id="takerList"></datalist><div class="note" id="aMsg"></div></div>
+    <div class="df"><button class="btn" type="button" data-close>ยกเลิก</button><button class="btn p" type="submit" id="aSave">บันทึก</button></div>
+  </form>
+</dialog>
+
+<dialog id="expDlg">
+  <div class="dh"><b>Export เป็น Excel</b><span class="sp"></span><button class="btn" type="button" data-close>ปิด</button></div>
+  <div class="db">
+    <div><div class="note" style="margin:0 0 6px">ช่วงข้อมูล</div>
+      <div class="opt"><label><input type="radio" name="rng" value="f" checked> ตามที่กรองอยู่ <b id="xN"></b></label><label><input type="radio" name="rng" value="y"> ทั้งปี <span id="xY"></span></label></div></div>
+    <div><div class="note" style="margin:0 0 6px">งาน</div>
+      <div class="opt"><label><input type="radio" name="kind" value="all" checked> ทั้งหมด</label><label><input type="radio" name="kind" value="nov"> เฉพาะไม่ VAT</label><label><input type="radio" name="kind" value="vat"> เฉพาะ VAT</label></div></div>
+    <div id="spBox"><div class="note" style="margin:0 0 6px">รูปแบบ (เมื่อเลือกทั้งหมด)</div>
+      <div class="opt"><label><input type="radio" name="sp" value="one" checked> รวมในชีตเดียว (เหมือนไฟล์เดิม)</label><label><input type="radio" name="sp" value="two"> แยกชีต ไม่ VAT / VAT</label></div></div>
+    <div class="opt"><label><input type="checkbox" id="xSum" checked> แนบชีต "สรุปรายเดือน" (สูตรเหมือนไฟล์เดิม)</label></div>
+    <p class="note" style="margin:0" id="xInfo"></p>
+  </div>
+  <div class="df"><button class="btn" type="button" data-close>ยกเลิก</button><button class="btn p" type="button" id="xGo">ดาวน์โหลด .xlsx</button></div>
+</dialog>
+
+<script>
+{
+// ═══════════ ค่าคงที่ ═══════════
+const API='https://pk-discord-relay.revenge2288.workers.dev/api';
+const GAS_URL='https://script.google.com/macros/s/AKfycbxAZJoOXEV2WzWvqVVC1ugUA3PUuJ0keBu-T03PtMFLG0jzEFV8e9Xt7DvbXWwRetv8/exec';
+const MON=['ม.ค.','ก.พ.','มี.ค.','เม.ย.','พ.ค.','มิ.ย.','ก.ค.','ส.ค.','ก.ย.','ต.ค.','พ.ย.','ธ.ค.'];
+const TYPES=['ลูกค้าบ้าน','ไพบูลย์ผ้าม่าน','ร้านผ้าม่าน','ผู้รับเหมา'];   // ลำดับ = ไฟล์เดิม W8:W11
+const JOB=['รอปริ้นท์ใบจอง','รอเข้าติดตั้ง','ยกเลิก','ติดตั้งแล้วรอชำระ','ติดตั้งแล้วชำระแล้ว'];   // ลำดับ = ไฟล์เดิม X2:X6
+const PAY=['โอนเงิน-SCB','โอนเงิน-TTB','เงินสด','รูดบัตร'];   // เจ้าของยืนยัน 17 ธ.ค. 2026
+const ST_CLASS={'รอปริ้นท์ใบจอง':'st-print','รอเข้าติดตั้ง':'st-wait','ยกเลิก':'st-cancel','ติดตั้งแล้วรอชำระ':'st-due'};   // = กฎสีของไฟล์เดิม (ช่องชื่อลูกค้า)
+const ST_FILL={'รอปริ้นท์ใบจอง':'FFFFFF00','รอเข้าติดตั้ง':'FF00B0F0','ยกเลิก':'FFFF0000','ติดตั้งแล้วรอชำระ':'FFFFC000'};
+const VAT_RATE=0.07;
+
+// ═══════════ สูตร (pure · เทส tests/sales_test.mjs) ═══════════
+const r2=x=>Math.round((+x||0)*100)/100;
+const vatAmt=o=>o.isVat?((o.vatMan!==''&&o.vatMan!=null)?r2(o.vatMan):r2((+o.total||0)*VAT_RATE)):0;
+const grand=o=>r2((+o.total||0)+vatAmt(o));
+const bal=o=>Math.max(0,r2(grand(o)-(+o.dep||0)));
+const ymdOk=s=>/^\d{4}-\d{2}-\d{2}$/.test(String(s||''));
+const monLabel=ymd=>{const p=String(ymd).split('-');return MON[+p[1]-1]+String(+p[0]+543).slice(2);};
+// สถานะการชำระ อัตโนมัติ: ยกเลิก / ชำระครบ <เดือนที่รับเงินครบ> / ค้างชำระ (ติดตั้งแล้ว) / รอชำระส่วนที่เหลือ
+function autoPst(o){
+  if(o.jobSt==='ยกเลิก')return 'ยกเลิก';
+  if(grand(o)>0&&bal(o)<=0&&ymdOk(o.depDate))return 'ชำระครบ '+monLabel(o.depDate);
+  if(ymdOk(o.bal2Date))return 'ชำระครบ '+monLabel(o.bal2Date);
+  if(String(o.jobSt||'').indexOf('ติดตั้งแล้ว')===0)return 'ค้างชำระ';
+  return grand(o)>0?'รอชำระส่วนที่เหลือ':'';
+}
+const pst=o=>o.pstMan||autoPst(o);
+const isDue=o=>!o.deletedAt&&o.jobSt!=='ยกเลิก'&&String(o.jobSt||'').indexOf('ติดตั้งแล้ว')===0&&bal(o)>0&&!ymdOk(o.bal2Date);
+// ผูกใบผลิต: เลขที่ใบจอง == refNo ของใบผลิต (ตรง 1 ใบเท่านั้น · ซ้ำ = ให้เลือก ไม่เดา — กฎเหล็กข้อ 2)
+const normRef=s=>String(s||'').trim().toLowerCase();
+function woMatch(o,wos){const k=normRef(o.bookNo);if(!k)return [];return (wos||[]).filter(w=>normRef(w.refNo)===k);}
+function woLink(o,wos){
+  if(o.woMan)return {v:o.woMan,man:true,wo:(wos||[]).find(w=>w.woId===o.woMan)||null};
+  const m=woMatch(o,wos);
+  return m.length===1?{v:m[0].woId,auto:true,wo:m[0]}:{v:'',n:m.length,list:m};
+}
+function sqmOf(o,wos){
+  if(o.sqmMan!==''&&o.sqmMan!=null)return {v:String(o.sqmMan),man:true};
+  const l=woLink(o,wos);
+  if(!l.wo||l.wo.sqm===''||l.wo.sqm==null||!(+l.wo.sqm>0))return {v:''};
+  return {v:(+l.wo.sqm).toFixed(2),auto:true};
+}
+// วันที่ พ.ศ. ↔ เก็บ ค.ศ.
+const pad=n=>String(n).padStart(2,'0');
+function thd(ymd){if(!ymdOk(ymd))return String(ymd||'');const p=ymd.split('-');return (+p[2])+'/'+(+p[1])+'/'+(+p[0]+543);}
+function parseTh(s){
+  s=String(s||'').trim();if(!s)return '';
+  const m=s.match(/^(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{2}|\d{4})$/);if(!m)return null;
+  let d=+m[1],mo=+m[2],y=+m[3];if(y<100)y+=2500;
+  if(y<2400||y>2700||mo<1||mo>12||d<1)return null;
+  const ce=y-543,dim=new Date(Date.UTC(ce,mo,0)).getUTCDate();if(d>dim)return null;
+  return ce+'-'+pad(mo)+'-'+pad(d);
+}
+const money=n=>(+n||0).toLocaleString('th-TH',{minimumFractionDigits:2,maximumFractionDigits:2});
+const parseNum=s=>{const t=String(s==null?'':s).replace(/[,\s฿]/g,'');if(t==='')return '';const n=Number(t);return isFinite(n)?n:null;};
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const todayYmd=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());};
+const yearOf=o=>ymdOk(o.openDate)?+o.openDate.slice(0,4)+543:0;
+window.__SALES={vatAmt,grand,bal,autoPst,pst,isDue,woMatch,woLink,sqmOf,thd,parseTh,parseNum,monLabel};   // ให้เทสเรียกได้
+
+// ═══════════ คอลัมน์ (A–U = ไฟล์โครง · app = หน้าจออย่างเดียว ไม่ export) ═══════════
+const COLS=[
+ {k:'openDate',t:'วันที่เปิดใบจอง',ty:'date',x:'A'},{k:'instDate',t:'วันที่นัดติดตั้ง',ty:'date',x:'B'},
+ {k:'name',t:'ชื่อลูกค้า',x:'C',cls:'mid'},{k:'tel',t:'เบอร์โทร',x:'D'},{k:'addr',t:'ที่อยู่',x:'E',cls:'wide'},
+ {k:'bookNo',t:'เลขที่ใบจอง',x:'F'},{k:'custType',t:'ประเภทลูกค้า',opts:TYPES,f:1,x:'G'},
+ {k:'total',t:'ยอดที่ต้องชำระ (ก่อน VAT)',ty:'num',x:'H',xt:'ยอดที่ต้องชำระ'},
+ {k:'isVat',t:'งาน VAT',ty:'vat',f:1,app:1},{k:'vatAmt',t:'VAT',ty:'vatAmt',x:'I'},{k:'grand',t:'ยอดรวม VAT',ty:'calc',app:1},
+ {k:'dep',t:'มัดจำ',ty:'num',x:'J'},{k:'depDate',t:'วันที่รับมัดจำ',ty:'date',x:'K'},{k:'pay1',t:'ช่องทางการชำระเงิน',opts:PAY,f:1,x:'L'},
+ {k:'bal',t:'ยอดคงค้าง',ty:'calc',x:'M'},{k:'bal2Date',t:'วันที่รับยอดคงค้าง',ty:'date',x:'N'},{k:'pay2',t:'ช่องทางการชำระเงิน2',opts:PAY,x:'O'},
+ {k:'taker',t:'ผู้รับงาน',f:1,x:'P'},{k:'pst',t:'สถานะงานการชำระ',ty:'pst',f:1,x:'Q',xt:'สถานะงานการขำระ'},{k:'jobSt',t:'สถานะงาน /เอกสาร',opts:JOB,f:1,x:'R'},
+ {k:'wo',t:'เลขที่ใบผลิต',ty:'wo',x:'S'},{k:'sqm',t:'ตร.ม.',ty:'sqm',x:'T'},{k:'doneDate',t:'วันที่จบงาน',ty:'date',x:'U'}];
+const XCOLS=COLS.filter(c=>c.x);
+// ช่องที่แก้ในตารางแล้วส่งเข้าชีต
+const FIELD_OF={vatAmt:'vatMan',pst:'pstMan',wo:'woMan',sqm:'sqmMan'};
+
+// ═══════════ สถานะ ═══════════
+const U=(()=>{try{return JSON.parse(localStorage.getItem('pk_user')||'null');}catch(e){return null;}})();
+let ROWS=[],WOS=[],YEARS=[];
+const S={year:new Date().getFullYear()+543,vat:'all',mon:-1,q:'',f:{},trash:false};
+try{const y=+localStorage.getItem('pk_sales_year');if(y>2500)S.year=y;}catch(e){}
+if(/embed=1/.test(location.search))document.body.classList.add('embed');
+
+// ═══════════ เรียกระบบ ═══════════
+async function call(body){
+  const payload=JSON.stringify(Object.assign({username:U.username,token:U.token},body));
+  const r=await fetch(API,{method:'POST',redirect:'follow',headers:{'Content-Type':'application/json'},body:payload});
+  const txt=await r.text();
+  try{return JSON.parse(txt);}catch(pe){
+    // [GASBLOCK] Google บล็อก IP Cloudflare → ยิงตรงเข้า GAS (เหมือน app.html / glass-calc.html)
+    if(!/unusual traffic|CAPTCHA|\/sorry\/|Error 429/i.test(txt.slice(0,6000)))throw pe;
+    const r2_=await fetch(GAS_URL,{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:payload});
+    return r2_.json();
+  }
+}
+async function fastList(year){   // [fast-read] worker ก่อน · พัง → GAS
+  try{
+    const r=await fetch(API.replace(/\/api$/,'/ledger-list'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:U.username,token:U.token,year})});
+    const d=await r.json();if(d&&d.ok)return d;
+    if(d&&/เฉพาะผู้จัดการ|role|สิทธิ์|Forbidden/i.test(d.error||''))return d;
+    console.warn('[sales] /ledger-list ไม่ ok → GAS',d&&d.error);
+  }catch(e){console.warn('[sales] /ledger-list error → GAS',e&&e.message);}
+  return call({action:'pk_ledgerList',year});
+}
+
+// ═══════════ บันทึกเบื้องหลัง (ทีละช่อง เรียงคิว) ═══════════
+const Q=[];let qRun=false,qErr=null;
+function enqueue(id,field,value,old){Q.push({id,field,value,old});pump();dockRender();}
+async function pump(){
+  if(qRun||qErr||!Q.length)return;qRun=true;
+  const op=Q[0];
+  let res;try{res=await call({action:'pk_ledgerSet',id:op.id,field:op.field,value:op.value,old:op.old});}catch(e){res={ok:false,error:'เชื่อมต่อไม่ได้ — '+(e&&e.message||e)};}
+  qRun=false;
+  const row=ROWS.find(o=>o.id===op.id);
+  if(res&&res.ok){
+    Q.shift();
+    if(row&&res.row){row.updatedAt=res.row.updatedAt;row.updatedBy=res.row.updatedBy;}
+  }else if(res&&res.conflict&&res.row){
+    Q.shift();
+    if(row){const pend=new Set(Q.filter(x=>x.id===op.id).map(x=>x.field));Object.keys(res.row).forEach(k=>{if(!pend.has(k))row[k]=res.row[k];});}
+    toast(res.error||'มีคนแก้ก่อน — โหลดค่าล่าสุดแล้ว');renderSoon();
+  }else{
+    qErr={op,error:(res&&res.error)||'บันทึกไม่สำเร็จ'};
+  }
+  dockRender();if(!qErr)pump();
+}
+function dockRender(){
+  const d=document.getElementById('dock');
+  if(qErr){d.className='dock on err';d.innerHTML='<span>⚠ บันทึกไม่สำเร็จ: '+esc(qErr.error)+' (ค้าง '+Q.length+' ช่อง)</span><button class="btn" id="qRetry">ลองใหม่</button><button class="btn" id="qDrop">ทิ้งช่องนี้</button>';return;}
+  if(Q.length){d.className='dock on';d.innerHTML='<span>กำลังบันทึก '+Q.length+' ช่อง…</span>';return;}
+  d.className='dock';d.innerHTML='';
+}
+document.getElementById('dock').addEventListener('click',e=>{
+  if(e.target.id==='qRetry'){qErr=null;dockRender();pump();}
+  if(e.target.id==='qDrop'&&qErr){const op=Q.shift(),row=ROWS.find(o=>o.id===op.id);if(row)row[op.field]=op.old;qErr=null;toast('ทิ้งการแก้ช่องนั้นแล้ว (กลับเป็นค่าเดิม)');renderSoon();dockRender();pump();}
+});
+window.addEventListener('beforeunload',e=>{if(Q.length){e.preventDefault();e.returnValue='';}});
+
+// ═══════════ กรอง ═══════════
+const val=(o,c)=>{
+  if(c.k==='isVat')return o.isVat?'VAT':'ไม่ VAT';
+  if(c.k==='pst')return pst(o);
+  if(c.k==='wo')return woLink(o,WOS).v||'(ยังไม่ผูก)';
+  return o[c.k]==null?'':String(o[c.k]);
+};
+function inYear(o){const y=yearOf(o);return !y||y===S.year;}
+function baseList(){return ROWS.filter(o=>(S.trash?!!o.deletedAt:!o.deletedAt)&&inYear(o));}
+function filtered(ignoreVat){
+  const q=S.q.toLowerCase();
+  return baseList().filter(o=>{
+    if(!ignoreVat&&S.vat!=='all'&&(S.vat==='vat')!==!!o.isVat)return false;
+    if(S.mon>=0&&!(ymdOk(o.openDate)&&+o.openDate.slice(5,7)-1===S.mon))return false;
+    if(q&&![o.name,o.tel,o.bookNo,o.addr,o.woMan,woLink(o,WOS).v].some(v=>String(v||'').toLowerCase().includes(q)))return false;
+    for(const k in S.f){const c=COLS.find(x=>x.k===k);if(S.f[k].length&&!S.f[k].includes(val(o,c)))return false;}
+    return true;
+  }).sort((a,b)=>String(a.openDate||'9').localeCompare(String(b.openDate||'9'))||(a.createdAt-b.createdAt));
+}
+const visCols=()=>COLS.filter(c=>!(S.vat==='nov'&&(c.k==='vatAmt'||c.k==='grand')));
+
+// ═══════════ วาดตาราง ═══════════
+function cell(o,c){
+  const id=esc(o.id),ed=S.trash?'false':'true';
+  if(c.k==='isVat')return '<td><div class="c"><label><input type="checkbox" data-id="'+id+'" data-f="isVat" '+(o.isVat?'checked':'')+(S.trash?' disabled':'')+'> VAT</label></div></td>';
+  if(c.k==='vatAmt'){
+    if(!o.isVat)return '<td class="num"><div class="c mu">-</div></td>';
+    const man=o.vatMan!==''&&o.vatMan!=null;
+    return '<td class="num'+(man?'':' calc')+'"><div class="c"><span contenteditable="'+ed+'" data-id="'+id+'" data-f="vatMan" data-ty="numopt">'+money(vatAmt(o))+'</span>'+(man?'<span class="man" title="แก้เอง">✎</span><button class="rst" data-rst="vatMan" data-id="'+id+'" title="กลับเป็น 7%">↺</button>':'')+'</div></td>';
+  }
+  if(c.k==='grand')return '<td class="num calc"><div class="c">'+money(grand(o))+'</div></td>';
+  if(c.k==='bal')return '<td class="num calc"><div class="c">'+money(bal(o))+'</div></td>';
+  if(c.k==='pst'){
+    const man=!!o.pstMan,v=pst(o),cls=v==='ค้างชำระ'?' class="pill p-due"':/^ชำระครบ/.test(v)&&!man?' class="pill p-done"':'';
+    return '<td class="'+(man?'':'calc')+'"><div class="c"><span contenteditable="'+ed+'" data-id="'+id+'" data-f="pstMan" data-ty="text" data-auto="'+esc(autoPst(o))+'"'+(man?'':' class="auto"')+'>'+esc(v)+'</span>'+(man?'<button class="rst" data-rst="pstMan" data-id="'+id+'" title="กลับเป็นอัตโนมัติ">↺</button>':'')+'</div></td>';
+  }
+  if(c.k==='wo'){
+    const l=woLink(o,WOS);
+    if(l.v)return '<td class="'+(l.man?'':'calc')+'"><div class="c"><span contenteditable="'+ed+'" data-id="'+id+'" data-f="woMan" data-ty="text" data-auto="'+esc(l.auto?l.v:'')+'">'+esc(l.v)+'</span>'+(l.auto?'<span class="lk" title="ผูกอัตโนมัติจากเลขที่ใบจอง">ผูกแล้ว</span>':'<span class="man">✎</span><button class="rst" data-rst="woMan" data-id="'+id+'" title="กลับเป็นผูกอัตโนมัติ">↺</button>')+'</div></td>';
+    return '<td><div class="c"><span contenteditable="'+ed+'" data-id="'+id+'" data-f="woMan" data-ty="text" style="display:inline-block;min-width:30px"></span>'+(l.n>1?'<span class="amb">เลขใบจองซ้ำ '+l.n+' ใบ <button class="rst" data-pickwo="'+id+'">เลือก</button></span>':(o.bookNo?'<span class="mu">ยังไม่มีใบผลิต</span>':''))+'</div></td>';
+  }
+  if(c.k==='sqm'){
+    const q=sqmOf(o,WOS);
+    return '<td class="num'+(q.auto?' calc':'')+'"><div class="c"><span contenteditable="'+ed+'" data-id="'+id+'" data-f="sqmMan" data-ty="text" data-auto="'+esc(q.auto?q.v:'')+'"'+(q.auto?' class="auto"':'')+' style="display:inline-block;min-width:34px">'+esc(q.v)+'</span>'+(q.man?'<span class="man">✎</span><button class="rst" data-rst="sqmMan" data-id="'+id+'" title="กลับเป็นดึงจากใบผลิต">↺</button>':'')+'</div></td>';
+  }
+  if(c.opts){
+    const cur=String(o[c.k]||''),opts=c.opts.indexOf(cur)<0&&cur?[cur].concat(c.opts):c.opts;
+    return '<td><div class="c"><select data-id="'+id+'" data-f="'+c.k+'"'+(S.trash?' disabled':'')+'><option></option>'+opts.map(x=>'<option'+(x===cur?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select></div></td>';
+  }
+  const v=c.ty==='date'?thd(o[c.k]):c.ty==='num'?money(o[c.k]):o[c.k];
+  const st=c.k==='name'?(ST_CLASS[o.jobSt]||''):'';
+  return '<td class="'+(c.ty==='num'?'num ':'')+(c.cls||'')+' '+st+'"><div class="c" contenteditable="'+ed+'" data-id="'+id+'" data-f="'+c.k+'" data-ty="'+(c.ty||'text')+'" title="'+esc(c.cls?o[c.k]:'')+'">'+esc(v)+'</div></td>';
+}
+function rowHtml(o,i){
+  const pend=Q.some(x=>x.id===o.id);
+  return '<tr data-row="'+esc(o.id)+'" class="'+(o.jobSt==='ยกเลิก'?'cancel ':'')+(isDue(o)?'due ':'')+(pend?'pend':'')+'"><td class="rn">'+(i+1)+'</td>'+visCols().map(c=>cell(o,c)).join('')+
+    '<td><div class="c">'+(S.trash?'<button class="btn" data-restore="'+esc(o.id)+'" style="min-height:28px;padding:2px 10px">กู้คืน</button>':'<button class="rst" data-del="'+esc(o.id)+'" title="ย้ายไปถังขยะ" style="color:var(--rd)">ลบ</button>')+'</div></td></tr>';
+}
+let _rt=0;function renderSoon(){clearTimeout(_rt);_rt=setTimeout(render,30);}
+function render(){
+  const cs=visCols(),list=filtered(),tb=document.getElementById('tb');if(!tb)return;
+  document.getElementById('title').textContent='สมุดยอดขาย ปี '+S.year+(S.trash?' · ถังขยะ':'');
+  tb.tHead.innerHTML='<tr><th class="rn">#</th>'+cs.map(c=>'<th><div class="h">'+esc(c.t)+((c.f||c.opts)?'<button class="fbtn'+(S.f[c.k]&&S.f[c.k].length?' on':'')+'" data-flt="'+c.k+'" aria-label="กรอง '+esc(c.t)+'">▾</button>':'')+'</div></th>').join('')+'<th></th></tr>';
+  tb.tBodies[0].innerHTML=list.map(rowHtml).join('')||'<tr><td colspan="'+(cs.length+2)+'"><div class="empty">'+(S.trash?'ถังขยะว่าง':(baseList().length?'ไม่มีรายการตามที่กรอง':'ยังไม่มีใบจองของปี '+S.year+' — กด "＋ เพิ่มใบจอง"'))+'</div></td></tr>';
+  const live=list.filter(o=>o.jobSt!=='ยกเลิก'),sum=f=>live.reduce((a,o)=>a+(+f(o)||0),0);
+  const foot={name:live.length+' ใบ',total:money(sum(o=>o.total)),vatAmt:money(sum(vatAmt)),grand:money(sum(grand)),dep:money(sum(o=>o.dep)),bal:money(sum(bal)),sqm:sum(o=>parseFloat(sqmOf(o,WOS).v)||0).toFixed(2)};
+  tb.tFoot.innerHTML='<tr><td class="rn">Σ</td>'+cs.map(c=>'<td class="'+(['num','calc','vatAmt','sqm'].includes(c.ty)?'num':'')+'"><div class="c">'+(foot[c.k]??'')+'</div></td>').join('')+'<td></td></tr>';
+  const all=filtered(true);
+  const n=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
+  n('nAll',all.length);n('nNov',all.filter(o=>!o.isVat).length);n('nVat',all.filter(o=>o.isVat).length);
+  const due=live.filter(isDue);
+  const paid=o=>(+o.dep||0)+(ymdOk(o.bal2Date)?bal(o):0);
+  const k=[['ยอดขายก่อน VAT',money(sum(o=>o.total)),''],['VAT รวม',money(sum(vatAmt)),''],['รับเงินแล้ว (รวม VAT)',money(sum(paid)),'grn'],['ค้างรับ (ติดตั้งแล้ว)',money(due.reduce((a,o)=>a+bal(o),0)),'red'],['จำนวนใบจอง',live.length+' ใบ','']];
+  if(S.vat==='nov')k.splice(1,1);
+  document.getElementById('kpis').innerHTML=k.map(([a,b,c])=>'<div class="kpi '+c+'"><small>'+a+'</small><b>'+b+'</b></div>').join('');
+  const fl=Object.keys(S.f).filter(x=>S.f[x].length);
+  document.getElementById('fl').innerHTML=fl.map(x=>'<button class="ftag" data-clr="'+x+'">'+esc(COLS.find(c=>c.k===x).t)+': '+esc(S.f[x].join(', '))+' ✕</button>').join('')+(fl.length?'<button class="ftag" data-clr="*">ล้างตัวกรองทั้งหมด</button>':'');
+  document.getElementById('trashBtn').textContent=S.trash?'← กลับสมุดยอดขาย':'ถังขยะ ('+ROWS.filter(o=>o.deletedAt&&inYear(o)).length+')';
+  renderSide();
+}
+function renderSide(){
+  const rs=ROWS.filter(o=>!o.deletedAt&&o.jobSt!=='ยกเลิก'&&yearOf(o)===S.year);
+  const by=MON.map((m,i)=>{const x=rs.filter(o=>+o.openDate.slice(5,7)-1===i);return {m,nv:x.filter(o=>!o.isVat).reduce((a,o)=>a+(+o.total||0),0),v:x.filter(o=>o.isVat).reduce((a,o)=>a+(+o.total||0),0),n:x.length};});
+  const mx=Math.max(...by.map(b=>b.nv+b.v))||1;
+  document.getElementById('mon12').innerHTML=by.map(b=>'<div class="mrow"><span>'+b.m+'</span><div class="mbar"><i style="width:'+(b.nv/mx*100)+'%;background:var(--acc)"></i><i style="width:'+(b.v/mx*100)+'%;background:var(--blu)"></i></div><span class="mv">'+money(b.nv+b.v)+'</span></div>').join('');
+  const now=new Date();
+  const due=ROWS.filter(o=>isDue(o)&&inYear(o)).map(o=>{const d=ymdOk(o.instDate)?Math.round((now-new Date(o.instDate+'T00:00:00'))/864e5):null;return {o,d};}).sort((a,b)=>(b.d??-1)-(a.d??-1));
+  document.getElementById('due').innerHTML=due.length?'<ul>'+due.map(x=>'<li><span>'+esc(x.o.name||'(ไม่มีชื่อ)')+' · '+esc(x.o.bookNo||'-')+(x.o.isVat?' · VAT':'')+'<br><span class="age">'+(x.d!=null?'นัดติดตั้ง '+x.d+' วันก่อน':'ไม่มีวันนัด')+(x.o.pstMan?' · '+esc(x.o.pstMan):'')+'</span></span><b>'+money(bal(x.o))+'</b></li>').join('')+'</ul>':'<p class="note">ไม่มี</p>';
+}
+
+// ═══════════ แก้ในช่อง ═══════════
+function commit(o,field,value){
+  const old=o[field]==null?'':o[field];
+  if(String(old)===String(value))return false;
+  o[field]=value;enqueue(o.id,field,value,old);return true;
+}
+function rowOf(id){return ROWS.find(o=>o.id===id);}
+function onEditDone(el){
+  const o=rowOf(el.dataset.id);if(!o)return;
+  const f=el.dataset.f,ty=el.dataset.ty,t=el.textContent.trim();
+  let v;
+  if(ty==='date'){v=parseTh(t);if(v===null){toast('วันที่ต้องเป็น วัน/เดือน/ปี พ.ศ. เช่น 5/1/2570');renderSoon();return;}}
+  else if(ty==='num'){v=parseNum(t);if(v===null){toast('ต้องเป็นตัวเลข');renderSoon();return;}if(v==='')v=0;}
+  else if(ty==='numopt'){   // VAT: ว่าง/เท่ากับ 7% = อัตโนมัติ
+    const n=parseNum(t);if(n===null){toast('VAT ต้องเป็นตัวเลข');renderSoon();return;}
+    v=(n===''||Math.abs(n-r2((+o.total||0)*VAT_RATE))<0.005)?'':n;
+    if(v!=='')toast('VAT แก้เอง · กด ↺ เพื่อกลับเป็น 7%');
+  }else{
+    v=t;
+    if(el.dataset.auto!==undefined&&t===el.dataset.auto)v='';   // พิมพ์ค่าเท่ากับค่าอัตโนมัติ = ใช้อัตโนมัติ
+  }
+  commit(o,f,v);renderSoon();
+}
+const grid=()=>document.getElementById('grid');
+function bindGrid(){
+  const g=grid();
+  g.addEventListener('focusout',e=>{const el=e.target;if(el.isContentEditable&&el.dataset&&el.dataset.f)onEditDone(el);});
+  g.addEventListener('change',e=>{
+    const el=e.target;if(!el.dataset||!el.dataset.f)return;const o=rowOf(el.dataset.id);if(!o)return;
+    if(el.type==='checkbox'){commit(o,'isVat',el.checked);toast(el.checked?'เป็นงาน VAT · คิด VAT 7% ให้แล้ว':'เป็นงานไม่ VAT');}
+    else commit(o,el.dataset.f,el.value);
+    renderSoon();
+  });
+  g.addEventListener('keydown',e=>{
+    const el=e.target;if(!el.dataset||!el.dataset.f)return;
+    if(e.key==='Escape'&&el.isContentEditable){render();return;}
+    const mv={ArrowUp:[-1,0],ArrowDown:[1,0],Enter:[1,0],Tab:[0,e.shiftKey?-1:1]}[e.key];
+    if(!mv)return;if(el.tagName==='SELECT'&&(e.key==='ArrowUp'||e.key==='ArrowDown'))return;
+    if(el.isContentEditable&&e.key==='Enter'&&e.shiftKey)return;
+    e.preventDefault();
+    const td=el.closest('td'),tr=td.parentElement,rows=tr.parentElement.children;
+    let ci=[...tr.children].indexOf(td),ri=[...rows].indexOf(tr);
+    ri=Math.max(0,Math.min(rows.length-1,ri+mv[0]));ci=Math.max(1,Math.min(tr.children.length-2,ci+mv[1]));
+    const rid=rows[ri]&&rows[ri].dataset.row;
+    el.blur();
+    setTimeout(()=>{const tr2=document.querySelector('#tb tbody tr[data-row="'+(window.CSS&&CSS.escape?CSS.escape(rid):rid)+'"]'),t=tr2&&tr2.children[ci]&&tr2.children[ci].querySelector('[data-f]');
+      if(t){t.focus();if(t.isContentEditable){const s=getSelection(),r=document.createRange();r.selectNodeContents(t);s.removeAllRanges();s.addRange(r);}}},60);
+  });
+  g.addEventListener('paste',e=>{const el=e.target;if(!el.isContentEditable)return;e.preventDefault();const t=(e.clipboardData||window.clipboardData).getData('text').replace(/[\r\n\t]+/g,' ');document.execCommand('insertText',false,t);});
+}
+
+// ═══════════ กรองแบบ Excel + ปุ่มต่าง ๆ ═══════════
+let pop=null;
+function closePop(){if(pop){pop.remove();pop=null;}}
+function openPop(anchor,html,onClick){
+  closePop();pop=document.createElement('div');pop.className='pop';pop.innerHTML=html;document.body.appendChild(pop);
+  const b=anchor.getBoundingClientRect();pop.style.top=Math.max(8,Math.min(innerHeight-350,b.bottom+4))+'px';pop.style.left=Math.max(8,Math.min(innerWidth-250,b.left-100))+'px';
+  pop.onclick=onClick;
+}
+document.addEventListener('click',async e=>{
+  const t=e.target;
+  if(pop&&!t.closest('.pop')&&!t.closest('[data-flt]')&&!t.closest('[data-pickwo]'))closePop();
+  const fb=t.closest('[data-flt]');
+  if(fb){
+    const k=fb.dataset.flt,c=COLS.find(x=>x.k===k),base=baseList(),cnt={};
+    base.forEach(o=>{const v=val(o,c);cnt[v]=(cnt[v]||0)+1;});
+    const vs=Object.keys(cnt).sort((a,b)=>a.localeCompare(b,'th')),cur=S.f[k]||[];
+    openPop(fb,'<b>'+esc(c.t)+'</b>'+vs.map(v=>'<label><input type="checkbox" value="'+esc(v)+'"'+(cur.includes(v)?' checked':'')+'> '+esc(v||'(ว่าง)')+' <span class="mu" style="margin-left:auto">'+cnt[v]+'</span></label>').join('')+'<div class="pa"><button class="btn" data-pa="clr">ล้าง</button><button class="btn p" data-pa="ok">ใช้ตัวกรอง</button></div>',
+      ev=>{const a=ev.target.dataset.pa;if(!a)return;S.f[k]=a==='clr'?[]:[...pop.querySelectorAll('input:checked')].map(i=>i.value);closePop();render();});
+    return;
+  }
+  const pw=t.closest('[data-pickwo]');
+  if(pw){
+    const o=rowOf(pw.dataset.pickwo),l=woMatch(o,WOS);
+    openPop(pw,'<b>เลือกใบผลิตของ '+esc(o.bookNo)+'</b>'+l.map(w=>'<label><input type="radio" name="pw" value="'+esc(w.woId)+'"> '+esc(w.woId)+' · '+esc(w.cust||'')+(w.sqm!==''?' · มุ้งจีบ '+w.sqm+' ตร.ม.':'')+'</label>').join('')+'<div class="pa"><button class="btn p" data-pa="ok">ผูกใบนี้</button></div>',
+      ev=>{if(ev.target.dataset.pa!=='ok')return;const v=pop.querySelector('input:checked');if(v){commit(o,'woMan',v.value);toast('ผูก '+v.value+' แล้ว');}closePop();render();});
+    return;
+  }
+  const rs=t.closest('[data-rst]');if(rs){const o=rowOf(rs.dataset.id);if(o){commit(o,rs.dataset.rst,'');toast('กลับเป็นค่าอัตโนมัติแล้ว');render();}return;}
+  if(t.dataset.clr){if(t.dataset.clr==='*')S.f={};else delete S.f[t.dataset.clr];render();return;}
+  const del=t.closest('[data-del]');if(del){const o=rowOf(del.dataset.del);if(o)askDelete(o);return;}
+  const rr=t.closest('[data-restore]');if(rr){const o=rowOf(rr.dataset.restore);if(o)doDelete(o,true);return;}
+  if(t.closest('[data-close]')){const d=t.closest('dialog');if(d)d.close();return;}
+});
+let _delAsk=null;
+function askDelete(o){
+  if(_delAsk===o.id){_delAsk=null;doDelete(o,false);return;}
+  _delAsk=o.id;toast('กด "ลบ" อีกครั้งเพื่อย้าย '+(o.bookNo||o.name||'ใบนี้')+' ไปถังขยะ (กู้คืนได้)');setTimeout(()=>{if(_delAsk===o.id)_delAsk=null;},4000);
+}
+async function doDelete(o,restore){
+  if(Q.some(x=>x.id===o.id)){toast('รอบันทึกช่องของใบนี้ให้เสร็จก่อน');return;}
+  toast(restore?'กำลังกู้คืน…':'กำลังย้ายไปถังขยะ…');
+  let r;try{r=await call({action:'pk_ledgerDelete',id:o.id,restore});}catch(e){r={ok:false,error:'เชื่อมต่อไม่ได้'};}
+  if(!r||!r.ok){toast('⚠ '+((r&&r.error)||'ไม่สำเร็จ'));return;}
+  Object.assign(o,r.row);toast(restore?'กู้คืนแล้ว':'ย้ายไปถังขยะแล้ว');render();
+}
+
+// ═══════════ เพิ่มใบจอง ═══════════
+function openAdd(){
+  const f=id=>document.getElementById(id);
+  f('aType').innerHTML=TYPES.map(x=>'<option>'+esc(x)+'</option>').join('');
+  f('aPay1').innerHTML='<option></option>'+PAY.map(x=>'<option>'+esc(x)+'</option>').join('');
+  f('takerList').innerHTML=[...new Set(ROWS.map(o=>o.taker).filter(Boolean))].map(x=>'<option value="'+esc(x)+'">').join('');
+  ['aInst','aName','aTel','aAddr','aNo','aTotal','aDep','aDepDate','aTaker'].forEach(i=>f(i).value='');
+  f('aOpen').value=thd(todayYmd());f('aVat').value=S.vat==='vat'?'1':'';f('aMsg').textContent='';
+  document.getElementById('addDlg').showModal();setTimeout(()=>f('aName').focus(),50);
+}
+document.getElementById('addForm').addEventListener('submit',async e=>{
+  e.preventDefault();
+  const f=id=>document.getElementById(id).value,msg=document.getElementById('aMsg');
+  const d={openDate:parseTh(f('aOpen')),instDate:parseTh(f('aInst')),depDate:parseTh(f('aDepDate'))};
+  for(const k in d)if(d[k]===null){msg.textContent='⚠ วันที่ต้องเป็น วัน/เดือน/ปี พ.ศ. เช่น 5/1/2570';return;}
+  const total=parseNum(f('aTotal')),dep=parseNum(f('aDep'));
+  if(total===null||dep===null){msg.textContent='⚠ ยอดเงินต้องเป็นตัวเลข';return;}
+  if(!f('aName').trim()){msg.textContent='⚠ กรอกชื่อลูกค้า';return;}
+  const row=Object.assign(d,{name:f('aName').trim(),tel:f('aTel').trim(),addr:f('aAddr').trim(),bookNo:f('aNo').trim(),custType:f('aType'),total:total||0,isVat:!!f('aVat'),vatMan:'',dep:dep||0,pay1:f('aPay1'),taker:f('aTaker').trim(),jobSt:'รอปริ้นท์ใบจอง',bal2Date:'',pay2:'',pstMan:'',woMan:'',sqmMan:'',doneDate:''});
+  if(row.bookNo&&ROWS.some(o=>!o.deletedAt&&normRef(o.bookNo)===normRef(row.bookNo))){msg.textContent='⚠ เลขที่ใบจองนี้มีอยู่แล้ว — กดบันทึกอีกครั้งถ้าตั้งใจซ้ำ';if(!e.submitter||e.submitter.dataset.dupOk!=='1'){document.getElementById('aSave').dataset.dupOk='1';return;}}
+  const btn=document.getElementById('aSave');btn.disabled=true;msg.textContent='กำลังบันทึก…';
+  let r;try{r=await call({action:'pk_ledgerAdd',row});}catch(err){r={ok:false,error:'เชื่อมต่อไม่ได้'};}
+  btn.disabled=false;btn.dataset.dupOk='';
+  if(!r||!r.ok){msg.textContent='⚠ '+((r&&r.error)||'บันทึกไม่สำเร็จ');return;}
+  ROWS.push(r.row);document.getElementById('addDlg').close();
+  const y=yearOf(r.row);if(y&&y!==S.year){setYear(y);if(YEARS.indexOf(y)<0)YEARS.push(y);fillYears();}
+  toast('เพิ่มใบจอง '+(r.row.bookNo||r.row.name)+' แล้ว');S.trash=false;render();
+});
+
+// ═══════════ Export Excel (ExcelJS · เค้าโครงไฟล์ "ยอดขาย-สถานะงาน โครง.xlsx") ═══════════
+const XL_WIDTH={A:14.1,B:13,C:25.1,D:13.1,E:59.6,F:12,G:13,H:14.5,I:11,J:11,K:17.1,L:13.6,M:18.6,N:16.6,O:16,P:19.5,Q:16,R:17.5,S:17.6,T:9,U:16.5};
+const XL_MONEY='_-* #,##0.00_-;\\-* #,##0.00_-;_-* "-"??_-;_-@_-';
+const XL_DATE='d/m/yyyy';
+function loadExcelJS(){
+  if(window.ExcelJS)return Promise.resolve();
+  return new Promise((res,rej)=>{const s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js';s.onload=()=>window.ExcelJS?res():rej(new Error('โหลดตัวสร้าง Excel ไม่สมบูรณ์'));s.onerror=()=>rej(new Error('โหลดตัวสร้าง Excel ไม่ได้ (เน็ต?)'));document.head.appendChild(s);});
+}
+// วันที่ในไฟล์ = ปี พ.ศ. ตรง ๆ (เหมือนไฟล์เดิม · สูตร DATE(2570,1,1) ในชีตสรุปจึงตรง)
+function xlDate(ymd){if(!ymdOk(ymd))return null;const p=ymd.split('-');return new Date(Date.UTC(+p[0]+543,+p[1]-1,+p[2]));}
+// ค่าต่อช่องของไฟล์ (pure · เทส)
+function xlRow(o){
+  const sq=String(sqmOf(o,WOS).v).trim(),sqn=Number(sq);   // ตัวเลขล้วน = number · ข้อความ (เช่น "ค่าบริการ") = ข้อความ
+  return {A:xlDate(o.openDate),B:xlDate(o.instDate),C:o.name||'',D:o.tel||'',E:o.addr||'',F:o.bookNo||'',G:o.custType||'',
+    H:+o.total||0,I:o.isVat?vatAmt(o):null,J:+o.dep||0,K:xlDate(o.depDate),L:o.pay1||'',M:bal(o)||0,N:xlDate(o.bal2Date),O:o.pay2||'',
+    P:o.taker||'',Q:pst(o),R:o.jobSt||'',S:woLink(o,WOS).v||'',T:sq===''?null:(isFinite(sqn)?sqn:sq),U:xlDate(o.doneDate)};
+}
+window.__SALES.xlRow=xlRow;window.__SALES.setWos=w=>{WOS=w;};window.__SALES.XCOLS=XCOLS;
+function xlSheet(wb,name,rows,y){
+  const ws=wb.addWorksheet(name);
+  Object.keys(XL_WIDTH).forEach(k=>{ws.getColumn(k).width=XL_WIDTH[k];});
+  ws.getColumn('W').width=0.5;ws.getColumn('W').hidden=true;ws.getColumn('X').width=8.6;
+  ws.mergeCells('F1:M2');const t=ws.getCell('F1');t.value=name;t.font={name:'Aptos Narrow',size:16,bold:true};t.alignment={horizontal:'center',vertical:'middle'};
+  // รายการช่องเลือก (เหมือนไฟล์เดิม: สถานะงาน X2:X6 · ประเภทลูกค้า W8:W11)
+  JOB.forEach((v,i)=>{ws.getCell('X'+(i+2)).value=v;});
+  TYPES.forEach((v,i)=>{ws.getCell('W'+(i+8)).value=v;});
+  const hdr=ws.getRow(3);XCOLS.forEach(c=>{const cl=hdr.getCell(c.x);cl.value=c.xt||c.t;cl.alignment={horizontal:'center',vertical:'middle',wrapText:true};cl.font={name:'Aptos Narrow',size:11,bold:true};});
+  rows.forEach((o,i)=>{
+    const v=xlRow(o),r=ws.getRow(4+i);
+    Object.keys(v).forEach(k=>{if(v[k]!==null&&v[k]!=='')r.getCell(k).value=v[k];});
+    ['A','B','K','N','U'].forEach(k=>{r.getCell(k).numFmt=XL_DATE;});
+    ['H','I','J','M'].forEach(k=>{r.getCell(k).numFmt=XL_MONEY;});
+  });
+  const last=Math.max(4,3+rows.length+200);   // เผื่อพิมพ์ต่อในไฟล์ (ช่องเลือก/สีทำงานต่อ)
+  for(let i=4;i<=last;i++){
+    ws.getCell('G'+i).dataValidation={type:'list',allowBlank:true,formulae:['$W$8:$W$11']};
+    ws.getCell('R'+i).dataValidation={type:'list',allowBlank:true,formulae:['$X$2:$X$6']};
+  }
+  ws.addConditionalFormatting({ref:'C4:C'+last,rules:[['$X$2',ST_FILL['รอปริ้นท์ใบจอง']],['$X$3',ST_FILL['รอเข้าติดตั้ง']],['$X$4',ST_FILL['ยกเลิก']],['$X$5',ST_FILL['ติดตั้งแล้วรอชำระ']]].map(([ref,c],i)=>({type:'expression',priority:i+1,formulae:['$R4='+ref],style:{fill:{type:'pattern',pattern:'solid',bgColor:{argb:c}}}}))});
+  ws.views=[{state:'frozen',ySplit:3}];
+  return ws;
+}
+function xlSummary(wb,names,y){
+  const ws=wb.addWorksheet('สรุปรายเดือน');
+  ws.getColumn('A').width=10;ws.getColumn('B').width=11.6;ws.getColumn('C').width=16.6;['D','E','F','G','H','I','J'].forEach(k=>{ws.getColumn(k).width=21.6;});
+  const head=(cell,v)=>{const c=ws.getCell(cell);c.value=v;c.font={bold:true};c.fill={type:'pattern',pattern:'solid',fgColor:{argb:'FFE97132'}};};
+  ws.mergeCells('A1:G1');head('A1','สรุปยอดขาย / ยอดรับเข้า รายเดือน ปี '+y);
+  ['ปี','เดือน','จำนวนใบจอง','ยอดขายรวม (ก่อน VAT)','ยอดรับมัดจำ','ยอดรับคงค้าง','ยอดรับเข้ารวม'].forEach((v,i)=>head(String.fromCharCode(65+i)+'3',v));
+  const q=n=>"'"+n.replace(/'/g,"''")+"'";
+  const sumOver=(fn)=>names.map(fn).join('+');
+  const rng=(col,m)=>'">="&DATE('+y+','+(m+1)+',1),'+col+',"<"&DATE('+y+','+(m+2)+',1)';
+  MON.forEach((m,i)=>{
+    const r=4+i;ws.getCell('A'+r).value=y;ws.getCell('B'+r).value=m;
+    ws.getCell('C'+r).value={formula:sumOver(n=>'COUNTIFS('+q(n)+'!A:A,'+rng(q(n)+'!A:A',i)+')')};
+    ws.getCell('D'+r).value={formula:sumOver(n=>'SUMIFS('+q(n)+'!H:H,'+q(n)+'!A:A,'+rng(q(n)+'!A:A',i)+')')};
+    ws.getCell('E'+r).value={formula:sumOver(n=>'SUMIFS('+q(n)+'!J:J,'+q(n)+'!K:K,'+rng(q(n)+'!K:K',i)+')')};
+    ws.getCell('F'+r).value={formula:sumOver(n=>'SUMIFS('+q(n)+'!M:M,'+q(n)+'!N:N,'+rng(q(n)+'!N:N',i)+')')};
+    ws.getCell('G'+r).value={formula:'E'+r+'+F'+r};
+    ['D','E','F','G'].forEach(k=>{ws.getCell(k+r).numFmt='#,##0.00;\\(#,##0.00\\);\\-';});ws.getCell('C'+r).numFmt='#,##0';
+  });
+  ws.getCell('A16').value='รวม '+y;['C','D','E','F','G'].forEach(k=>{ws.getCell(k+'16').value={formula:'SUM('+k+'4:'+k+'15)'};ws.getCell(k+'16').font={bold:true};ws.getCell(k+'16').numFmt=k==='C'?'#,##0':'#,##0.00;\\(#,##0.00\\);\\-';});
+  // แยกตามประเภทลูกค้า (เหมือนไฟล์เดิม)
+  ws.mergeCells('A19:J19');head('A19','สรุปยอดขายแยกตามประเภทลูกค้า ปี '+y);
+  const T4=['ผู้รับเหมา','ร้านผ้าม่าน','ลูกค้าบ้าน','ไพบูลย์ผ้าม่าน'];
+  ['ปี','เดือน'].concat(T4.map(t=>'ยอดขาย - '+t),T4.map(t=>'ยอดรับเข้า - '+t)).forEach((v,i)=>head(String.fromCharCode(65+i)+'21',v));
+  MON.forEach((m,i)=>{
+    const r=22+i;ws.getCell('A'+r).value=y;ws.getCell('B'+r).value=m;
+    T4.forEach((t,j)=>{
+      ws.getCell(String.fromCharCode(67+j)+r).value={formula:sumOver(n=>'SUMIFS('+q(n)+'!H:H,'+q(n)+'!A:A,'+rng(q(n)+'!A:A',i)+','+q(n)+'!G:G,"'+t+'")')};
+      ws.getCell(String.fromCharCode(71+j)+r).value={formula:sumOver(n=>'SUMIFS('+q(n)+'!J:J,'+q(n)+'!K:K,'+rng(q(n)+'!K:K',i)+','+q(n)+'!G:G,"'+t+'")+SUMIFS('+q(n)+'!M:M,'+q(n)+'!N:N,'+rng(q(n)+'!N:N',i)+','+q(n)+'!G:G,"'+t+'")')};
+    });
+    for(let k=67;k<=74;k++)ws.getCell(String.fromCharCode(k)+r).numFmt='#,##0.00;\\(#,##0.00\\);\\-';
+  });
+  ws.getCell('A34').value='รวม '+y;for(let k=67;k<=74;k++){const L=String.fromCharCode(k);ws.getCell(L+'34').value={formula:'SUM('+L+'22:'+L+'33)'};ws.getCell(L+'34').font={bold:true};ws.getCell(L+'34').numFmt='#,##0.00;\\(#,##0.00\\);\\-';}
+  ws.views=[{state:'frozen',ySplit:3}];
+}
+function expPlan(){
+  const g=n=>document.querySelector('input[name='+n+']:checked').value;
+  const all=g('rng')==='y',kind=g('kind'),two=kind==='all'&&g('sp')==='two',y=S.year;
+  let base=all?ROWS.filter(o=>!o.deletedAt&&yearOf(o)===y):filtered(true);
+  base=base.slice().sort((a,b)=>String(a.openDate||'9').localeCompare(String(b.openDate||'9'))||(a.createdAt-b.createdAt));
+  if(kind!=='all')base=base.filter(o=>(kind==='vat')===!!o.isVat);
+  const nm='ยอดขายประจำปี '+y;
+  const sheets=two?[[nm+' ไม่ VAT',base.filter(o=>!o.isVat)],[nm+' VAT',base.filter(o=>o.isVat)]]:[[nm+(kind==='vat'?' VAT':kind==='nov'?' ไม่ VAT':''),base]];
+  const file='ยอดขาย-สถานะงาน '+y+(kind==='vat'?' VAT':kind==='nov'?' ไม่VAT':'')+(all?'':' (กรอง)')+'.xlsx';
+  return {sheets,file,y,sum:document.getElementById('xSum').checked,count:base.length};
+}
+function expInfo(){
+  const p=expPlan(),kind=document.querySelector('input[name=kind]:checked').value;
+  document.getElementById('spBox').style.opacity=kind==='all'?1:.45;
+  document.getElementById('xN').textContent='('+filtered(true).length+' ใบ)';document.getElementById('xY').textContent=S.year;
+  document.getElementById('xInfo').textContent='จะได้ '+p.count+' ใบจอง · ชีต: '+p.sheets.map(s=>s[0]+' ('+s[1].length+')').concat(p.sum?['สรุปรายเดือน']:[]).join(', ')+' · ไฟล์ "'+p.file+'" · ใบที่ยกเลิกติดไปด้วย (สีแดง) เหมือนไฟล์เดิม';
+}
+async function buildXlsx(){
+  await loadExcelJS();
+  const p=expPlan(),wb=new ExcelJS.Workbook();wb.creator='PK Dispatch';wb.created=new Date();
+  wb.calcProperties={fullCalcOnLoad:true};
+  p.sheets.forEach(([n,rows])=>xlSheet(wb,n,rows,p.y));
+  if(p.sum)xlSummary(wb,p.sheets.map(s=>s[0]),p.y);
+  return {p,buf:await wb.xlsx.writeBuffer()};
+}
+// ให้เทสกดจริงดึงไฟล์ไปเปิดตรวจ (base64)
+window.__SALES.exportB64=async()=>{const {p,buf}=await buildXlsx();let s='';const u=new Uint8Array(buf);for(let i=0;i<u.length;i+=8192)s+=String.fromCharCode.apply(null,u.subarray(i,i+8192));return {name:p.file,b64:btoa(s)};};
+async function doExport(){
+  const btn=document.getElementById('xGo'),t=btn.textContent;btn.disabled=true;btn.textContent='กำลังสร้างไฟล์…';
+  try{
+    const {p,buf}=await buildXlsx(),blob=new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=p.file;document.body.appendChild(a);a.click();
+    setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},4000);
+    document.getElementById('expDlg').close();toast('ดาวน์โหลด '+p.file+' แล้ว');
+  }catch(e){toast('⚠ Export ไม่สำเร็จ: '+(e&&e.message||e));}
+  finally{btn.disabled=false;btn.textContent=t;}
+}
+
+// ═══════════ หน้าจอหลัก ═══════════
+let _tt=0;function toast(s){const e=document.getElementById('toast');e.textContent=s;e.classList.add('on');clearTimeout(_tt);_tt=setTimeout(()=>e.classList.remove('on'),2600);}
+function fillYears(){
+  const sel=document.getElementById('year');if(!sel)return;
+  const now=new Date().getFullYear()+543,ys=[...new Set(YEARS.concat([now,now+1,S.year]))].sort((a,b)=>b-a);
+  sel.innerHTML=ys.map(y=>'<option value="'+y+'"'+(y===S.year?' selected':'')+'>ปี '+y+'</option>').join('');
+}
+function shell(){
+  document.getElementById('app').innerHTML=
+   '<h1 id="title">สมุดยอดขาย</h1><p class="sub">เฉพาะผู้จัดการ · แก้ในช่องได้เหมือน Excel · บันทึกเบื้องหลังทีละช่อง · ทุกการแก้เก็บประวัติ</p>'+
+   '<div class="kpis" id="kpis"></div>'+
+   '<div class="bar"><select id="year" aria-label="ปี"></select>'+
+   '<div class="seg" id="vatSeg"><button data-v="all" class="on">ทั้งหมด<span class="n" id="nAll"></span></button><button data-v="nov">ไม่ VAT<span class="n" id="nNov"></span></button><button data-v="vat">VAT<span class="n" id="nVat"></span></button></div>'+
+   '<select id="mon" aria-label="เดือน"><option value="-1">ทุกเดือน</option>'+MON.map((m,i)=>'<option value="'+i+'">'+m+'</option>').join('')+'</select>'+
+   '<input type="search" id="q" placeholder="ค้นชื่อ เบอร์ เลขใบจอง ที่อยู่ ใบผลิต">'+
+   '<span class="sp"></span><button class="btn" id="reload" title="โหลดใหม่">↻</button><button class="btn" id="trashBtn">ถังขยะ</button><button class="btn" id="addBtn">＋ เพิ่มใบจอง</button><button class="btn p" id="expBtn">Export Excel</button></div>'+
+   '<div class="fl" id="fl"></div>'+
+   '<div class="grid" id="grid"><table class="t" id="tb"><thead></thead><tbody></tbody><tfoot></tfoot></table></div>'+
+   '<p class="note">คลิกช่องเพื่อแก้ · ลูกศร/Tab/Enter เลื่อนช่อง · ช่องสีส้ม = ระบบคิดให้ (VAT 7%, ยอดรวม, คงค้าง, สถานะการชำระ, ใบผลิต, ตร.ม.) พิมพ์ทับได้ (✎ แก้เอง · ↺ กลับเป็นอัตโนมัติ) · ▾ = กรอง · ชื่อลูกค้าเปลี่ยนสีตามสถานะงานเหมือน Excel · เลขแถวแดง = ติดตั้งแล้วยังค้างชำระ · ส้ม = กำลังบันทึก</p>'+
+   '<div class="cols"><div class="card"><h2>ยอดขายรายเดือน (ก่อน VAT · ตามวันเปิดใบจอง)</h2><div class="leg"><span><i style="background:var(--acc)"></i>ไม่ VAT</span><span><i style="background:var(--blu)"></i>VAT</span></div><div id="mon12"></div></div>'+
+   '<div class="card"><h2>ค้างรับเงิน (ติดตั้งแล้ว)</h2><div class="due" id="due"></div></div></div>';
+  fillYears();
+  document.getElementById('year').onchange=e=>{setYear(+e.target.value);load();};
+  document.getElementById('vatSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.vat=b.dataset.v;[...e.currentTarget.children].forEach(x=>x.classList.toggle('on',x===b));render();};
+  document.getElementById('mon').onchange=e=>{S.mon=+e.target.value;render();};
+  let qt=0;document.getElementById('q').oninput=e=>{clearTimeout(qt);qt=setTimeout(()=>{S.q=e.target.value.trim();render();},150);};
+  document.getElementById('reload').onclick=()=>{if(Q.length){toast('รอบันทึกให้เสร็จก่อน');return;}load();};
+  document.getElementById('trashBtn').onclick=()=>{S.trash=!S.trash;render();};
+  document.getElementById('addBtn').onclick=openAdd;
+  document.getElementById('expBtn').onclick=()=>{if(Q.length){toast('รอบันทึกให้เสร็จก่อน แล้วค่อย Export');return;}expInfo();document.getElementById('expDlg').showModal();};
+  document.getElementById('expDlg').addEventListener('change',expInfo);
+  document.getElementById('xGo').onclick=doExport;
+  bindGrid();
+}
+async function load(){
+  document.getElementById('title').textContent='สมุดยอดขาย ปี '+S.year;
+  document.getElementById('tb').tBodies[0].innerHTML='<tr><td colspan="30"><div class="empty">กำลังโหลด…</div></td></tr>';
+  let d;try{d=await fastList(S.year);}catch(e){d={ok:false,error:'เชื่อมต่อไม่ได้ — '+(e&&e.message||e)};}
+  if(!d||!d.ok){document.getElementById('tb').tBodies[0].innerHTML='<tr><td colspan="30"><div class="empty">⚠ '+esc((d&&d.error)||'โหลดไม่ได้')+' <button class="btn" id="retryLoad">ลองใหม่</button></div></td></tr>';
+    const b=document.getElementById('retryLoad');if(b)b.onclick=load;return;}
+  ROWS=d.rows||[];WOS=d.wos||[];YEARS=d.years||[];
+  // ปีที่เปิดอยู่ไม่มีข้อมูล + ผู้ใช้ไม่ได้เลือกปีเอง → ไปปีล่าสุดที่มีข้อมูล (เช่น ธ.ค. 2569 แต่ใบจองเริ่ม 2570)
+  if(!_yearPicked&&YEARS.length&&YEARS.indexOf(S.year)<0){_yearPicked=true;S.year=Math.max.apply(null,YEARS);return load();}
+  fillYears();render();
+}
+let _yearPicked=false;
+try{_yearPicked=!!localStorage.getItem('pk_sales_year');}catch(e){}
+function setYear(y){S.year=y;_yearPicked=true;try{localStorage.setItem('pk_sales_year',y);}catch(e){}}
+function boot(){
+  if(!U||!U.username||!U.token){document.getElementById('app').innerHTML='<div class="deny"><h2>ยังไม่ได้เข้าสู่ระบบ</h2><p>เปิดผ่าน PK Dispatch แล้วเข้าสู่ระบบก่อน</p></div>';return;}
+  if(U.role!=='manager'){document.getElementById('app').innerHTML='<div class="deny"><h2>เฉพาะผู้จัดการ</h2><p>สมุดยอดขายเปิดได้เฉพาะบัญชีผู้จัดการ</p></div>';return;}
+  shell();load();
+}
+boot();
+}
+</script>
+</body>
+</html>
