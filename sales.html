@@ -388,7 +388,7 @@ function cell(o,c){
 function rowHtml(o,i){
   const pend=Q.some(x=>x.id===o.id);
   return '<tr data-row="'+esc(o.id)+'" class="'+(o.jobSt==='ยกเลิก'?'cancel ':'')+(isDue(o)?'due ':'')+(pend?'pend':'')+'"><td class="rn">'+(i+1)+'</td>'+visCols().map(c=>cell(o,c)).join('')+
-    '<td><div class="c">'+(S.trash?'<button class="btn" data-restore="'+esc(o.id)+'" style="min-height:28px;padding:2px 10px">กู้คืน</button>':'<button class="rst" data-del="'+esc(o.id)+'" title="ย้ายไปถังขยะ" style="color:var(--rd)">ลบ</button>')+'</div></td></tr>';
+    '<td><div class="c">'+(S.trash?'<button class="btn" data-restore="'+esc(o.id)+'" style="min-height:28px;padding:2px 10px">กู้คืน</button>':(canRecv(o)?'<button class="btn" data-recv="'+esc(o.id)+'" style="min-height:28px;padding:2px 10px;background:var(--grn-t);border-color:var(--grn);color:var(--grn);font-weight:600" title="บันทึกว่าได้รับยอดคงค้างแล้ว">รับยอดคงค้าง</button> ':'')+'<button class="rst" data-del="'+esc(o.id)+'" title="ย้ายไปถังขยะ" style="color:var(--rd)">ลบ</button>')+'</div></td></tr>';
 }
 let _rt=0;function renderSoon(){clearTimeout(_rt);_rt=setTimeout(render,30);}
 function render(){
@@ -419,7 +419,7 @@ function renderSide(){
   document.getElementById('mon12').innerHTML=by.map(b=>'<div class="mrow"><span>'+b.m+'</span><div class="mbar"><i style="width:'+(b.nv/mx*100)+'%;background:var(--acc)"></i><i style="width:'+(b.v/mx*100)+'%;background:var(--blu)"></i></div><span class="mv">'+money(b.nv+b.v)+'</span></div>').join('');
   const now=new Date();
   const due=ROWS.filter(o=>isDue(o)&&inYear(o)).map(o=>{const ie=instEff(o),d=ymdOk(ie)?Math.round((now-new Date(ie+'T00:00:00'))/864e5):null;return {o,d};}).sort((a,b)=>(b.d??-1)-(a.d??-1));
-  document.getElementById('due').innerHTML=due.length?'<ul>'+due.map(x=>'<li><span>'+esc(x.o.name||'(ไม่มีชื่อ)')+' · '+esc(x.o.bookNo||'-')+(x.o.isVat?' · VAT':'')+'<br><span class="age">'+(x.d==null?'ไม่มีวันนัด':x.d>=0?'นัดติดตั้ง '+x.d+' วันก่อน':'นัดติดตั้ง '+esc(thd(instEff(x.o))))+(x.o.pstMan?' · '+esc(x.o.pstMan):'')+'</span></span><b>'+money(bal(x.o))+'</b></li>').join('')+'</ul>':'<p class="note">ไม่มี</p>';
+  document.getElementById('due').innerHTML=due.length?'<ul>'+due.map(x=>'<li><span>'+esc(x.o.name||'(ไม่มีชื่อ)')+' · '+esc(x.o.bookNo||'-')+(x.o.isVat?' · VAT':'')+'<br><span class="age">'+(x.d==null?'ไม่มีวันนัด':x.d>=0?'นัดติดตั้ง '+x.d+' วันก่อน':'นัดติดตั้ง '+esc(thd(instEff(x.o))))+(x.o.pstMan?' · '+esc(x.o.pstMan):'')+'</span></span><span style="text-align:right"><b>'+money(bal(x.o))+'</b><br><button class="btn" data-recv="'+esc(x.o.id)+'" style="min-height:28px;padding:1px 10px;margin-top:3px;font-size:13px">รับยอดคงค้าง</button></span></li>').join('')+'</ul>':'<p class="note">ไม่มี</p>';
 }
 
 // ═══════════ แก้ในช่อง ═══════════
@@ -485,7 +485,7 @@ function openPop(anchor,html,onClick){
 }
 document.addEventListener('click',async e=>{
   const t=e.target;
-  if(pop&&!t.closest('.pop')&&!t.closest('[data-flt]')&&!t.closest('[data-pickwo]'))closePop();
+  if(pop&&!t.closest('.pop')&&!t.closest('[data-flt]')&&!t.closest('[data-pickwo]')&&!t.closest('[data-recv]'))closePop();
   const fb=t.closest('[data-flt]');
   if(fb){
     const k=fb.dataset.flt,c=COLS.find(x=>x.k===k),base=baseList(),cnt={};
@@ -504,10 +504,39 @@ document.addEventListener('click',async e=>{
   }
   const rs=t.closest('[data-rst]');if(rs){const o=rowOf(rs.dataset.id);if(o){commit(o,rs.dataset.rst,'');toast('กลับเป็นค่าอัตโนมัติแล้ว');render();}return;}
   if(t.dataset.clr){if(t.dataset.clr==='*')S.f={};else delete S.f[t.dataset.clr];render();return;}
+  const rv=t.closest('[data-recv]');if(rv){const o=rowOf(rv.dataset.recv);if(o)openRecv(rv,o);return;}
   const del=t.closest('[data-del]');if(del){const o=rowOf(del.dataset.del);if(o)askDelete(o);return;}
   const rr=t.closest('[data-restore]');if(rr){const o=rowOf(rr.dataset.restore);if(o)doDelete(o,true);return;}
   if(t.closest('[data-close]')){const d=t.closest('dialog');if(d)d.close();return;}
 });
+// ═══════════ [RECV 17 ธ.ค. 2026 เจ้าของสั่ง ก.] ปุ่ม "รับยอดคงค้าง" — คลิกเดียว: วันที่รับ + ช่องทาง + (สถานะงาน) + (ล้างสถานะที่พิมพ์เอง) ═══════════
+// ไม่เปลี่ยนสูตรเงิน: แค่กรอกช่องเดิม (วันที่รับยอดคงค้าง/ช่องทาง2) แทนการพิมพ์เอง · pure (เทส)
+function recvChanges(o,opt){
+  const ch=[['bal2Date',opt.date],['pay2',opt.pay||'']];
+  if(opt.setSt&&o.jobSt!=='ติดตั้งแล้วชำระแล้ว')ch.push(['jobSt','ติดตั้งแล้วชำระแล้ว']);
+  if(opt.clearPst&&o.pstMan)ch.push(['pstMan','']);
+  return ch.filter(([k,v])=>String(o[k]==null?'':o[k])!==String(v));
+}
+const canRecv=o=>!o.deletedAt&&o.jobSt!=='ยกเลิก'&&bal(o)>0&&!ymdOk(o.bal2Date);
+window.__SALES.recvChanges=recvChanges;window.__SALES.canRecv=canRecv;
+function openRecv(btn,o){
+  const pay=o.pay2||o.pay1||'',st=o.jobSt==='ติดตั้งแล้วรอชำระ';
+  openPop(btn,'<b>รับยอดคงค้าง · '+esc(o.bookNo||o.name||'')+'</b><div style="font-size:20px;font-weight:700;margin:4px 0 8px">'+money(bal(o))+' บาท</div>'+
+    '<label style="display:grid;gap:3px">วันที่รับเงิน<input type="text" id="rvDate" value="'+esc(thd(todayYmd()))+'" placeholder="วัน/เดือน/ปี พ.ศ."></label>'+
+    '<label style="display:grid;gap:3px;margin-top:6px">ช่องทาง<select id="rvPay"><option></option>'+PAY.map(x=>'<option'+(x===pay?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select></label>'+
+    (o.jobSt!=='ติดตั้งแล้วชำระแล้ว'?'<label><input type="checkbox" id="rvSt"'+(st?' checked':'')+'> เปลี่ยนสถานะงานเป็น "ติดตั้งแล้วชำระแล้ว"'+(st?'':' <span class="mu">(ตอนนี้: '+esc(o.jobSt||'ว่าง')+')</span>')+'</label>':'')+
+    (o.pstMan?'<label><input type="checkbox" id="rvPst" checked> ล้างสถานะที่พิมพ์เอง ("'+esc(o.pstMan)+'") → ระบบขึ้น "ชำระครบ"</label>':'')+
+    '<div class="pa"><button class="btn" data-pa="x">ยกเลิก</button><button class="btn p" data-pa="ok">บันทึกรับเงิน</button></div>',
+    ev=>{
+      const a=ev.target.dataset.pa;if(!a)return;if(a==='x'){closePop();return;}
+      const d=parseTh(document.getElementById('rvDate').value);
+      if(!d){toast('วันที่ต้องเป็น วัน/เดือน/ปี พ.ศ. เช่น 20/1/2570');return;}
+      const g=id=>{const e=document.getElementById(id);return !!(e&&e.checked);};
+      const amt=bal(o),ch=recvChanges(o,{date:d,pay:document.getElementById('rvPay').value,setSt:g('rvSt'),clearPst:g('rvPst')});
+      ch.forEach(([k,v])=>commit(o,k,v));closePop();toast('บันทึกรับยอดคงค้าง '+money(amt)+' บาทแล้ว');render();
+    });
+  setTimeout(()=>{const e=document.getElementById('rvDate');if(e)e.focus();},30);
+}
 let _delAsk=null;
 function askDelete(o){
   if(_delAsk===o.id){_delAsk=null;doDelete(o,false);return;}
