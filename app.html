@@ -148,7 +148,7 @@ a.sidebar-item{text-decoration:none;-webkit-user-drag:none;}   /* เมนู�
 .exp-card-sub{font-size:11px;color:var(--mu);font-family:var(--mono);}
 .exp-amount{font-weight:700;font-size:16px;margin-top:2px;}
 .exp-card-cat{font-size:12px;color:var(--mu);margin-top:10px;}
-.exp-card-desc{font-size:12px;margin-top:4px;color:var(--tx);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.exp-card-desc{font-size:12px;margin-top:4px;color:var(--tx);white-space:pre-wrap;overflow-wrap:anywhere;}   /* [EXPFULL 17 ธ.ค. 2026 เจ้าของสั่ง] รายละเอียดเต็ม (เดิมตัดเหลือบรรทัดเดียว) */
 .exp-card-foot{font-size:12px;color:var(--acc);margin-top:10px;text-align:right;}
 .exp-dt-row{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid var(--bdr);font-size:13px;}
 .exp-dt-row .k{color:var(--mu);flex-shrink:0;}
@@ -4532,7 +4532,7 @@ function eavRunStep_(){
       : '<div class="eav-bank" style="margin-top:10px;background:var(--amb-t);color:var(--amb);">⚠ ไม่มีเลขบัญชี — จ่ายเงินสดแล้วกดยืนยัน (สลิปไม่บังคับ)</div>'))
     + expQrPayHtml_(on)   // [EXPQR] QR สแกนจ่ายของใบในรอบนี้
     + '<div style="margin:12px 0 4px;font-size:12.5px;color:var(--mu);">ใบที่จ่ายรอบนี้ (ติ๊กออก = เก็บไว้จ่ายทีหลัง)</div><div class="eav-plist">'
-    + a.map(x => '<label style="display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px dashed var(--bdr);cursor:pointer;"><input type="checkbox" ' + (R.off[x.id] ? '' : 'checked') + ' onchange="eavRunTick(\'' + x.id + '\',this.checked)" style="width:20px;height:20px;"><span style="flex:1;">' + eavDayLabel_(eavDayKey_(x.date)) + ' · ' + escHtml(x.subType||'') + (x.detail ? ' · ' + escHtml(String(x.detail).slice(0,40)) : '') + ' <small style="color:var(--mu);font-family:var(--mono);">' + x.id + '</small></span><b>฿' + eavBaht_(x.amount) + '</b></label>').join('') + '</div>'
+    + a.map(x => '<label style="display:flex;gap:8px;align-items:center;padding:7px 0;border-bottom:1px dashed var(--bdr);cursor:pointer;"><input type="checkbox" ' + (R.off[x.id] ? '' : 'checked') + ' onchange="eavRunTick(\'' + x.id + '\',this.checked)" style="width:20px;height:20px;"><span style="flex:1;min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;">' + eavDayLabel_(eavDayKey_(x.date)) + ' · ' + escHtml(x.subType||'') + (x.detail ? ' · ' + escHtml(String(x.detail)) : '') + ' <small style="color:var(--mu);font-family:var(--mono);">' + x.id + '</small></span><b>฿' + eavBaht_(x.amount) + '</b></label>').join('') + '</div>'
     + '<label class="btn btn-g" style="display:block;text-align:center;border:2px dashed var(--bdr);border-radius:14px;padding:14px;font-size:14.5px;cursor:pointer;margin-top:12px;">' + (slip ? '✅ แนบสลิปแล้ว: ' + escHtml(slip.name) + ' (แตะเพื่อเปลี่ยน)' : '📷 ถ่ายรูป / เลือกสลิป') + '<input type="file" accept="image/*,application/pdf" style="display:none;" onchange="eavRunSlip(this)"></label>'
     + '<div style="text-align:center;font-size:11.5px;color:var(--mu);margin-top:4px;">ไม่มีสลิปก็ยืนยันได้ · แนะนำแนบตอนนี้</div>'
     + (R.err ? '<div style="margin-top:10px;background:rgba(226,59,59,.12);border:1px solid var(--rd);color:var(--rd);border-radius:8px;padding:8px 10px;font-size:13px;font-weight:600;">⚠ ' + escHtml(R.err) + '</div>' : '')
@@ -4659,7 +4659,7 @@ function expenseBatchPayOpen(){
   items.forEach(it => {
     const d = it.date ? new Date(it.date).toLocaleDateString('th-TH', { day:'numeric', month:'short' }) : '';
     h += '<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-bottom:1px solid var(--bg);font-size:12px;">' +
-      '<div><span style="color:var(--mu);">' + d + '</span> ' + (it.subType||'') + (it.detail ? (' · ' + it.detail) : '') + '<br><span style="font-size:10px;color:var(--mu);">' + it.id + '</span></div>' +
+      '<div style="min-width:0;white-space:pre-wrap;overflow-wrap:anywhere;"><span style="color:var(--mu);">' + d + '</span> ' + escHtml(it.subType||'') + (it.detail ? (' · ' + escHtml(it.detail)) : '') + '<br><span style="font-size:10px;color:var(--mu);">' + it.id + '</span></div>' +
       '<div style="white-space:nowrap;font-weight:600;">' + baht(it.amount) + '</div></div>';
   });
   h += '</div><div style="display:flex;justify-content:space-between;padding-top:8px;font-weight:700;"><span>รวม ' + items.length + ' ใบ</span><span style="color:var(--acc);">' + baht(total) + '</span></div>';
