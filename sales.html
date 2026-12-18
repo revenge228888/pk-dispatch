@@ -64,6 +64,19 @@ table.t{border-collapse:separate;border-spacing:0;font-size:13.5px;width:max-con
 .t td.wide .c{max-width:280px;overflow:hidden;text-overflow:ellipsis}
 .t td.mid .c{max-width:170px;overflow:hidden;text-overflow:ellipsis}
 .t select{border:0;background:none;min-height:0;padding:0;font-size:13.5px;max-width:170px}
+/* [LDGFULL 18 ธ.ค. 2026] ก. แสดงข้อความเต็ม (ตัดบรรทัด) · ข. แตะเลขแถว = รายละเอียดใบจอง */
+body.wrapall .t td .c{white-space:normal;overflow-wrap:anywhere}
+body.wrapall .t td.wide .c,body.wrapall .t td.mid .c{overflow:visible;text-overflow:clip}
+body.wrapall .t td{vertical-align:top}
+.btn.on{background:var(--blu-t);border-color:var(--blu);color:var(--blu);font-weight:600}
+.t tbody td.rn{cursor:pointer;text-decoration:underline dotted;text-underline-offset:3px}
+.t tbody td.rn:hover{background:var(--blu-t);color:var(--blu)}
+.dl{display:grid;grid-template-columns:150px minmax(0,1fr);gap:0;font-size:15px}
+.dl dt,.dl dd{margin:0;padding:7px 4px;border-bottom:1px solid var(--bdr)}
+.dl dt{color:var(--mu);font-size:13.5px}
+.dl dd{white-space:pre-wrap;overflow-wrap:anywhere}
+.dl .grp{grid-column:1/-1;font-weight:700;padding:12px 4px 4px;border-bottom:2px solid var(--bdr);font-size:14px}
+@media(max-width:600px){.dl{grid-template-columns:110px minmax(0,1fr)}}
 .t tfoot td{position:sticky;bottom:0;background:var(--surf2);font-weight:700;z-index:1}
 .t tfoot td .c{font-variant-numeric:tabular-nums}
 .st-print{background:#FFFF00!important;color:#111}.st-wait{background:#00B0F0!important;color:#111}.st-cancel{background:#FF0000!important;color:#fff}.st-due{background:#FFC000!important;color:#111}
@@ -161,6 +174,12 @@ body.embed .wrap{padding-top:8px}
     <div class="prev" id="pPrev"></div>
   </div>
   <div class="df"><button class="btn" type="button" data-close>ยกเลิก</button><button class="btn p" type="button" id="pGo" disabled>เพิ่มใบจอง</button></div>
+</dialog>
+
+<dialog id="detDlg">
+  <div class="dh"><b id="detT">รายละเอียดใบจอง</b><span class="sp"></span><button class="btn" type="button" data-close>ปิด</button></div>
+  <div class="db" id="detB"></div>
+  <div class="df" id="detF"></div>
 </dialog>
 
 <dialog id="expDlg">
@@ -387,7 +406,7 @@ function cell(o,c){
 }
 function rowHtml(o,i){
   const pend=Q.some(x=>x.id===o.id);
-  return '<tr data-row="'+esc(o.id)+'" class="'+(o.jobSt==='ยกเลิก'?'cancel ':'')+(isDue(o)?'due ':'')+(pend?'pend':'')+'"><td class="rn">'+(i+1)+'</td>'+visCols().map(c=>cell(o,c)).join('')+
+  return '<tr data-row="'+esc(o.id)+'" class="'+(o.jobSt==='ยกเลิก'?'cancel ':'')+(isDue(o)?'due ':'')+(pend?'pend':'')+'"><td class="rn" data-det="'+esc(o.id)+'" title="ดูรายละเอียดใบจองนี้" role="button" tabindex="0">'+(i+1)+'</td>'+visCols().map(c=>cell(o,c)).join('')+
     '<td><div class="c">'+(S.trash?'<button class="btn" data-restore="'+esc(o.id)+'" style="min-height:28px;padding:2px 10px">กู้คืน</button>':(canRecv(o)?'<button class="btn" data-recv="'+esc(o.id)+'" style="min-height:28px;padding:2px 10px;background:var(--grn-t);border-color:var(--grn);color:var(--grn);font-weight:600" title="บันทึกว่าได้รับยอดคงค้างแล้ว">รับยอดคงค้าง</button> ':'')+'<button class="rst" data-del="'+esc(o.id)+'" title="ย้ายไปถังขยะ" style="color:var(--rd)">ลบ</button>')+'</div></td></tr>';
 }
 let _rt=0;function renderSoon(){clearTimeout(_rt);_rt=setTimeout(render,30);}
@@ -456,7 +475,9 @@ function bindGrid(){
     renderSoon();
   });
   g.addEventListener('keydown',e=>{
-    const el=e.target;if(!el.dataset||!el.dataset.f)return;
+    const el=e.target;
+    if(el.dataset&&el.dataset.det&&(e.key==='Enter'||e.key===' ')){e.preventDefault();const o=rowOf(el.dataset.det);if(o)openDetail(o);return;}
+    if(!el.dataset||!el.dataset.f)return;
     if(e.key==='Escape'&&el.isContentEditable){render();return;}
     const mv={ArrowUp:[-1,0],ArrowDown:[1,0],Enter:[1,0],Tab:[0,e.shiftKey?-1:1]}[e.key];
     if(!mv)return;if(el.tagName==='SELECT'&&(e.key==='ArrowUp'||e.key==='ArrowDown'))return;
@@ -505,6 +526,7 @@ document.addEventListener('click',async e=>{
   const rs=t.closest('[data-rst]');if(rs){const o=rowOf(rs.dataset.id);if(o){commit(o,rs.dataset.rst,'');toast('กลับเป็นค่าอัตโนมัติแล้ว');render();}return;}
   if(t.dataset.clr){if(t.dataset.clr==='*')S.f={};else delete S.f[t.dataset.clr];render();return;}
   const rv=t.closest('[data-recv]');if(rv){const o=rowOf(rv.dataset.recv);if(o)openRecv(rv,o);return;}
+  const dt=t.closest('[data-det]');if(dt){const o=rowOf(dt.dataset.det);if(o)openDetail(o);return;}
   const del=t.closest('[data-del]');if(del){const o=rowOf(del.dataset.del);if(o)askDelete(o);return;}
   const rr=t.closest('[data-restore]');if(rr){const o=rowOf(rr.dataset.restore);if(o)doDelete(o,true);return;}
   if(t.closest('[data-close]')){const d=t.closest('dialog');if(d)d.close();return;}
@@ -537,6 +559,55 @@ function openRecv(btn,o){
     });
   setTimeout(()=>{const e=document.getElementById('rvDate');if(e)e.focus();},30);
 }
+// ═══════════ [LDGFULL 18 ธ.ค. 2026 เจ้าของสั่ง ก.+ข.] ═══════════
+// ก. ปุ่ม "แสดงข้อความเต็ม" — ทุกช่องตัดบรรทัด เห็นครบทุกแถว (จำค่าในเครื่อง)
+let _wrapSaved=false;try{_wrapSaved=localStorage.getItem('pk_ledger_wrap')==='1';}catch(e){}
+function setWrap(on){
+  document.body.classList.toggle('wrapall',!!on);
+  const b=document.getElementById('wrapBtn');if(b){b.classList.toggle('on',!!on);b.textContent=on?'แสดงแบบกระชับ':'แสดงข้อความเต็ม';b.setAttribute('aria-pressed',on?'true':'false');}
+  try{localStorage.setItem('pk_ledger_wrap',on?'1':'0');}catch(e){}
+}
+// ข. แตะเลขแถว = รายละเอียดใบจองทุกช่องแบบเต็ม (อ่านอย่างเดียว · แก้ในตารางเหมือนเดิม) · pure → เทส
+function detailRows(o,qj,wos){
+  const ie=o.instDate||autoInst(o,qj,wos),de=o.doneDate||autoDone(o,qj,wos),wl=woLink(o,wos),sq=sqmOf(o,wos);
+  const src=(man,a)=>man?'':(a?' (จากคิวงาน)':'');
+  const ts=ms=>{const n=+ms;if(!(n>0))return '';const d=new Date(n);return d.getDate()+'/'+(d.getMonth()+1)+'/'+(d.getFullYear()+543)+' '+pad(d.getHours())+':'+pad(d.getMinutes());};
+  const jobs=jobsOf(o,qj,wos).slice().sort((a,b)=>String(a.date).localeCompare(String(b.date)));
+  return [
+    ['#','ลูกค้า'],
+    ['ชื่อลูกค้า',o.name],['เบอร์โทร',o.tel],['ที่อยู่',o.addr],['เลขที่ใบจอง',o.bookNo],['ประเภทลูกค้า',o.custType],['ผู้รับงาน',o.taker],
+    ['#','การเงิน'],
+    ['ยอดที่ต้องชำระ (ก่อน VAT)',money(o.total)],['งาน VAT',o.isVat?'VAT 7%':'ไม่ VAT'],
+    ...(o.isVat?[['VAT',money(vatAmt(o))+((o.vatMan!==''&&o.vatMan!=null)?' (แก้เอง)':'')],['ยอดรวม VAT',money(grand(o))]]:[]),
+    ['มัดจำ',money(o.dep)],['วันที่รับมัดจำ',thd(o.depDate)],['ช่องทางการชำระเงิน',o.pay1],
+    ['ยอดคงค้าง',money(bal(o))],['วันที่รับยอดคงค้าง',thd(o.bal2Date)],['ช่องทางการชำระเงิน2',o.pay2],
+    ['สถานะงานการชำระ',pst(o)+(o.pstMan?' (พิมพ์เอง)':'')],
+    ['#','งาน'],
+    ['สถานะงาน /เอกสาร',o.jobSt],['วันที่เปิดใบจอง',thd(o.openDate)],
+    ['วันที่นัดติดตั้ง',thd(ie)+src(!!o.instDate,ie)],['วันที่จบงาน',thd(de)+src(!!o.doneDate,de)],
+    ['เลขที่ใบผลิต',wl.v?(wl.v+(wl.auto?' (ผูกอัตโนมัติ)':'')):(wl.n>1?'เลขใบจองซ้ำ '+wl.n+' ใบ — เลือกในตาราง':'')],
+    ['ตร.ม.',sq.v+(sq.auto?' (จากใบผลิต)':'')],
+    ['งานในคิว',jobs.length?jobs.map(j=>thd(j.date)+(j.team?' · '+j.team:'')+(j.done?' · จบงาน '+thd(j.done):'')).join('\n'):'ยังไม่พบในคิว'],
+    ['#','ประวัติ'],
+    ['สร้าง',[o.createdBy,ts(o.createdAt)].filter(Boolean).join(' · ')],['แก้ล่าสุด',[o.updatedBy,ts(o.updatedAt)].filter(Boolean).join(' · ')],
+  ];
+}
+window.__SALES.detailRows=detailRows;
+function openDetail(o){
+  document.getElementById('detT').textContent=(o.bookNo?o.bookNo+' · ':'')+(o.name||'(ไม่มีชื่อ)');
+  document.getElementById('detB').innerHTML='<dl class="dl">'+detailRows(o,QJ,WOS).map(([k,v])=>k==='#'?'<div class="grp">'+esc(v)+'</div>':'<dt>'+esc(k)+'</dt><dd>'+(String(v==null?'':v).trim()?esc(v):'<span class="mu">-</span>')+'</dd>').join('')+'</dl>'+
+    '<p class="note" style="margin:0">แก้ข้อมูลได้ในตารางเหมือนเดิม (หน้าต่างนี้ดูอย่างเดียว)</p>';
+  document.getElementById('detF').innerHTML=(!S.trash&&canRecv(o)?'<button class="btn" data-detrecv="'+esc(o.id)+'" style="background:var(--grn-t);border-color:var(--grn);color:var(--grn);font-weight:600">รับยอดคงค้าง '+money(bal(o))+'</button>':'')+'<button class="btn p" type="button" data-close>ปิด</button>';
+  document.getElementById('detDlg').showModal();
+}
+document.getElementById('detDlg').addEventListener('click',e=>{
+  const b=e.target.closest('[data-detrecv]');if(!b)return;
+  const o=rowOf(b.dataset.detrecv);document.getElementById('detDlg').close();if(!o)return;
+  // ป็อปอัปรับเงินอยู่หลังหน้าต่าง modal ไม่ได้ → ปิดหน้าต่างก่อน แล้วเปิดที่แถวนั้นในตาราง
+  const cell=document.querySelector('#tb tbody td[data-det="'+(window.CSS&&CSS.escape?CSS.escape(o.id):o.id)+'"]');
+  if(cell)cell.scrollIntoView({block:'center'});
+  setTimeout(()=>openRecv(cell||document.getElementById('grid'),o),cell?60:0);
+});
 let _delAsk=null;
 function askDelete(o){
   if(_delAsk===o.id){_delAsk=null;doDelete(o,false);return;}
@@ -836,10 +907,10 @@ function shell(){
    '<div class="seg" id="vatSeg"><button data-v="all" class="on">ทั้งหมด<span class="n" id="nAll"></span></button><button data-v="nov">ไม่ VAT<span class="n" id="nNov"></span></button><button data-v="vat">VAT<span class="n" id="nVat"></span></button></div>'+
    '<select id="mon" aria-label="เดือน"><option value="-1">ทุกเดือน</option>'+MON.map((m,i)=>'<option value="'+i+'">'+m+'</option>').join('')+'</select>'+
    '<input type="search" id="q" placeholder="ค้นชื่อ เบอร์ เลขใบจอง ที่อยู่ ใบผลิต">'+
-   '<span class="sp"></span><button class="btn" id="reload" title="โหลดใหม่">↻</button><button class="btn" id="trashBtn">ถังขยะ</button><button class="btn" id="pasteBtn" title="วางหลายแถวจาก Excel">วางจาก Excel</button><button class="btn" id="addBtn">＋ เพิ่มใบจอง</button><button class="btn p" id="expBtn">Export Excel</button></div>'+
+   '<span class="sp"></span><button class="btn" id="wrapBtn" title="ช่องที่ยาว (ที่อยู่ ชื่อ ฯลฯ) ขึ้นบรรทัดใหม่ เห็นครบทุกแถว">แสดงข้อความเต็ม</button><button class="btn" id="reload" title="โหลดใหม่">↻</button><button class="btn" id="trashBtn">ถังขยะ</button><button class="btn" id="pasteBtn" title="วางหลายแถวจาก Excel">วางจาก Excel</button><button class="btn" id="addBtn">＋ เพิ่มใบจอง</button><button class="btn p" id="expBtn">Export Excel</button></div>'+
    '<div class="fl" id="fl"></div>'+
    '<div class="grid" id="grid"><table class="t" id="tb"><thead></thead><tbody></tbody><tfoot></tfoot></table></div>'+
-   '<p class="note">คลิกช่องเพื่อแก้ · ลูกศร/Tab/Enter เลื่อนช่อง · ช่องสีส้ม = ระบบคิดให้ (VAT 7%, ยอดรวม, คงค้าง, สถานะการชำระ, ใบผลิต, ตร.ม.) พิมพ์ทับได้ (✎ แก้เอง · ↺ กลับเป็นอัตโนมัติ) · ▾ = กรอง · ชื่อลูกค้าเปลี่ยนสีตามสถานะงานเหมือน Excel · เลขแถวแดง = ติดตั้งแล้วยังค้างชำระ · ส้ม = กำลังบันทึก</p>'+
+   '<p class="note">แตะเลขแถว (#) = ดูรายละเอียดใบจองแบบเต็ม · คลิกช่องเพื่อแก้ ·ลูกศร/Tab/Enter เลื่อนช่อง · ช่องสีส้ม = ระบบคิดให้ (VAT 7%, ยอดรวม, คงค้าง, สถานะการชำระ, ใบผลิต, ตร.ม.) พิมพ์ทับได้ (✎ แก้เอง · ↺ กลับเป็นอัตโนมัติ) · ▾ = กรอง · ชื่อลูกค้าเปลี่ยนสีตามสถานะงานเหมือน Excel · เลขแถวแดง = ติดตั้งแล้วยังค้างชำระ · ส้ม = กำลังบันทึก</p>'+
    '<div class="cols"><div class="card"><h2>ยอดขายรายเดือน (ก่อน VAT · ตามวันเปิดใบจอง)</h2><div class="leg"><span><i style="background:var(--acc)"></i>ไม่ VAT</span><span><i style="background:var(--blu)"></i>VAT</span></div><div id="mon12"></div></div>'+
    '<div class="card"><h2>ค้างรับเงิน (ติดตั้งแล้ว)</h2><div class="due" id="due"></div></div></div>'+
    '<div class="card" style="margin-top:14px"><h2 style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">สรุปตาม <select id="grp"><option value="taker">ผู้รับงาน</option><option value="custType">ประเภทลูกค้า</option><option value="pay1">ช่องทางชำระมัดจำ</option></select><span class="mu" style="font-weight:400">ตามที่กรองอยู่ · ไม่นับใบยกเลิก</span></h2><div style="overflow-x:auto" id="grpOut"></div></div>';
@@ -850,6 +921,8 @@ function shell(){
   let qt=0;document.getElementById('q').oninput=e=>{clearTimeout(qt);qt=setTimeout(()=>{S.q=e.target.value.trim();render();},150);};
   document.getElementById('reload').onclick=()=>{if(Q.length){toast('รอบันทึกให้เสร็จก่อน');return;}load();};
   document.getElementById('trashBtn').onclick=()=>{S.trash=!S.trash;render();};
+  document.getElementById('wrapBtn').onclick=()=>setWrap(!document.body.classList.contains('wrapall'));
+  setWrap(_wrapSaved);
   document.getElementById('addBtn').onclick=openAdd;
   document.getElementById('pasteBtn').onclick=()=>openPaste('');
   document.getElementById('grp').onchange=()=>renderGroup(filtered());
