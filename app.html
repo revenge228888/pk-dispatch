@@ -9125,7 +9125,8 @@ function renderTechStub(){
           </div>
 
           <!-- Continue note -->
-          <div class="fg" style="margin-bottom:14px;">
+          <div id="tDoneMeasHint" style="display:none;margin-bottom:12px;padding:9px 12px;background:rgba(74,158,255,.12);border:1px solid var(--blu);border-radius:8px;font-size:13px;color:var(--blu);">📐 งานวัด — ไม่มีเก็บเงิน · อย่าลืมกด "📐 จดขนาด" ให้ครบก่อนจบงาน</div>
+          <div class="fg" id="tDoneNoteWrap" style="margin-bottom:14px;">
             <label class="fl">โน้ต (ถ้ามีงานต่อในวันถัดไป)</label>
             <textarea class="fi" id="tDoneNote" rows="2" placeholder="(เว้นว่าง = จบงาน · ใส่ข้อความ = ต่องาน)" style="resize:vertical;" oninput="techToggleContinue()"></textarea>
             <div style="font-size:11px;color:var(--mu);margin-top:4px;">
@@ -9370,6 +9371,7 @@ function techRenderJobs(){
           <div class="t-jobnum">${j.orderLabel}</div>
           <span class="badge ${statusClass[j.status]||'bp'}">${isContinued ? '➡ ต่องาน' : statusLabel[j.status]}</span>
         </div>
+        ${j.kind === 'measure' ? `<div style="margin:2px 0 4px;"><span style="display:inline-block;padding:2px 10px;border-radius:99px;background:rgba(74,158,255,.15);color:var(--blu);border:1px solid var(--blu);font-size:12px;font-weight:700;">📐 งานวัด</span></div>` : ''}
         <div class="t-jobname">${j.name}</div>
         ${j.status !== 'pending' && j.address ? `<div class="t-jobaddr">📍 ${j.address}</div>` : ''}
         ${j.status === 'pending' ? `<div class="t-jobaddr" style="color:var(--mu);font-style:italic;">📍 (กดรับงานเพื่อดูที่อยู่)</div>` : ''}
@@ -9624,7 +9626,7 @@ function techAcceptJob(id){
   const startAt = Date.now();
   techBgAdd_({ id, kind:'accept', wantGps:true, label:'รับงาน ' + (j.name || id),
     patch:{ status:'working', startAt:startAt },
-    body:{ action:'pk_techUpdateJobStatus', id, status:'working', startAt:startAt, notify:{ event:'accept' } } });
+    body:{ action:'pk_techUpdateJobStatus', id, status:'working', startAt:startAt, notify:(j.kind === 'measure' ? undefined : { event:'accept' }) } });   // [TECHMEAS] งานวัดไม่แจ้ง Discord (= เซลล์)
   toast('✅ รับงานแล้ว (กำลังบันทึก)');
   locMarkWorkStarted();   // 📡 เริ่มส่งตำแหน่งช่วงทำงาน (ถึง 19:00)
 }
@@ -9716,6 +9718,11 @@ function techOpenDone(id){
   document.getElementById('tPayAmount').value = '';
   document.getElementById('tPayNote').value = '';
   document.getElementById('tPaySection').style.display = '';
+  // [TECHMEAS] งานวัด: ไม่มีเก็บเงิน / ไม่มีต่องาน (= เซลล์จบงานวัด)
+  const _isMeas = j.kind === 'measure';
+  document.getElementById('tDoneMeasHint').style.display = _isMeas ? '' : 'none';
+  document.getElementById('tDoneNoteWrap').style.display = _isMeas ? 'none' : '';
+  if (_isMeas) document.getElementById('tPaySection').style.display = 'none';
   document.getElementById('tDoneModal').classList.add('on');
 }
 
@@ -9825,7 +9832,8 @@ function techStartGps(){
 // ── ส่งข้อมูลจบงาน ──
 async function techSubmitDone(){
   const worker = document.getElementById('tDoneWorker').value.trim();
-  const note = document.getElementById('tDoneNote').value.trim();
+  const _mj = (_techJobs || []).find(x => x.id === _doneJobId) || {}, isMeas = _mj.kind === 'measure';   // [TECHMEAS]
+  const note = isMeas ? '' : document.getElementById('tDoneNote').value.trim();
   if (!worker) { toast('กรอกชื่อผู้ทำงาน'); return; }
 
   const body = {
@@ -9843,8 +9851,9 @@ async function techSubmitDone(){
     body.lng = _doneGps.lng;
   }
 
-  // ★ Feature #1: แนบข้อมูลเก็บเงิน — เฉพาะ "จบงานจริง" (โน้ตว่าง) · ต่องานข้าม
-  if (!note) {
+  // ★ Feature #1: แนบข้อมูลเก็บเงิน — เฉพาะ "จบงานจริง" (โน้ตว่าง) · ต่องานข้าม · [TECHMEAS] งานวัดไม่มีเก็บเงิน/ไม่แจ้ง
+  if (isMeas) { delete body.notify; }
+  else if (!note) {
     if (!_payStatus) { toast('เลือกสถานะการเก็บเงิน'); return; }
     body.payStatus = _payStatus;
     if (_payStatus === 'collected' || _payStatus === 'partial') {
