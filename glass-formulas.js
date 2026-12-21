@@ -234,7 +234,7 @@ function awningPieces(W,H,box){
 // Wp/Hp = ขนาดตัวบานกระทุ้ง (หลังหักกรอบนอก+ช่องแสง) · Hp เดิม H−27−Dc−0.3 → H−13.5−Dc−0.3 (เจ้าของสั่ง 8 พ.ย. 2026)
 function kraToongClear(job){
   const W=+job.W,H=+job.H,Dc=+job.clearSize;
-  return {Wp:r2(W-9-0.3), Hp:r2(H-13.5-Dc-0.3)};
+  return {Wp:r2(W-9-0.2), Hp:r2(H-13.5-Dc-0.2)};   // [AWNGAP 21 ธ.ค. 2026 เจ้าของสั่ง] gap −0.3 → −0.2 ทั้งกว้าง/สูง (รางตัวบาน กระจก มุ้ง ตามขนาดนี้)
 }
 function kraToongClearPieces(job){
   const W=+job.W,H=+job.H,Dc=+job.clearSize;
