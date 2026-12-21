@@ -222,7 +222,7 @@ function antiFallLen(job){
 function awningPieces(W,H,box){
   const out=[],tab=QTY['บานกระทุ้ง'][box]||{};
   const lenK={'กล่องเรียบ':[W-9,H],
-    'กรอบนอกบานกระทุ้ง':box==='ติดกล่อง'?[W-9-0.3+0.6,H-9-0.3+0.6]:[W+0.6,H+0.6],
+    'กรอบนอกบานกระทุ้ง':box==='ติดกล่อง'?[W-9-0.2+0.6,H-9-0.2+0.6]:[W+0.6,H+0.6],   // [AWNGAP2 21 ธ.ค. 2026 เจ้าของสั่ง] ติดกล่อง gap −0.3 → −0.2 (กรอบนอก/กระจก/มุ้ง) · กรอบใน/คิ้ว W−11.6 คงเดิม (= ตัวบาน W−9.2 −2.4)
     'กรอบในบานกระทุ้ง':box==='ติดกล่อง'?[W-11.6,H-11.6]:[W-2.4,H-2.4],
     'คิ้วบานกระทุ้ง':box==='ติดกล่อง'?[W-11.6,H-11.6]:[W-2.4,H-2.4]};
   for(const rail in tab){const half=tab[rail]/2,pair=lenK[rail];
@@ -422,7 +422,7 @@ const SCREEN_KINDS={ slide:{woType:'มุ้งบานเลื่อน',lab
 function screenSize(job){
   if(screenKind(job)==='casement'){
     // [AWNBOX 9 พ.ย. 2026 เจ้าของยืนยัน] บานกระทุ้งติดกล่อง: มุ้ง = ขนาดตัวบาน (กว้าง−9.3) × (สูง−9.3) — ฐานเดียวกับ awningGlass ติดกล่อง
-    if(job.box==='ติดกล่อง')return {w:r2(+job.W-9-0.3),h:r2(+job.H-9-0.3)};
+    if(job.box==='ติดกล่อง')return {w:r2(+job.W-9-0.2),h:r2(+job.H-9-0.2)};   // [AWNGAP2] เดิม −0.3
     // [AWNMULTI 14 ธ.ค. 2026 เจ้าของยืนยัน] แบ่งหลายช่อง: มุ้ง 1 บานต่อช่อง ขนาด w×h ของบานกระทุ้งช่องนั้น × n (screenQty)
     if(job.box==='แบ่งหลายช่อง'){const d=awningMultiDims(job);return {w:d.w,h:d.h};}
     const k=kraToongClear(job);return {w:k.Wp,h:k.Hp};
@@ -501,7 +501,7 @@ function allKnownRails(){
 // v2 clear-light glass rule (recorded): FIX ข้าง -> w=clear+1.5, h=H-9+1.5 ; FIX บน -> h=clear+1.5, w=W-9+1.5
 // กระจกบานกระทุ้ง: ติดกล่อง W−18.8 · ไม่ติดกล่อง W−9.5 (เจ้าของยืนยัน 8 พ.ย. 2026 — เดิมเป็นค่าอนุมาน) · ใช้กับบานในของช่องแสงบน/ล่างด้วย (Wp×Hp)
 function awningGlass(W,H,box){
-  const base = box==='ติดกล่อง'?[W-9-0.3,H-9-0.3]:[W,H];
+  const base = box==='ติดกล่อง'?[W-9-0.2,H-9-0.2]:[W,H];   // [AWNGAP2] เดิม −0.3
   return {label:'กระจก',w:r2(base[0]-3-6.5),h:r2(base[1]-3-6.5),qty:1};
 }
 
