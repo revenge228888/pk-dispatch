@@ -58,10 +58,8 @@ function barCost(rail,colorObj){
 function fmt(n){return (+n||0).toLocaleString('th-TH',{maximumFractionDigits:2});}
 
 function sideDed(box){return box==='ไม่เสริม'?0.7:3.8;}
-// [POSTLEN 21 ธ.ค. 2026 เจ้าของสั่ง] เสากุญแจ/เสาเกี่ยว/เสาตาย/ประกบกลาง: ไม่เสริม H−2.2 → H−2 · เสริม4 H−9.3 → H−9 (เสริม3 คงเดิม H−5.5)
+// [POSTLEN 21 ธ.ค. 2026 เจ้าของสั่ง] เสากุญแจ/เสาเกี่ยว/เสาตาย/ประกบกลาง: ไม่เสริม H−2.2 → H−2 · เสริม4 H−9.3 → H−9 (เสริม3 คงเดิม H−5.5) · กระจกบานเลื่อน (= เสา −8) สูงขึ้นตาม (เจ้าของยืนยัน)
 function postLen(box,H){return H-(box==='ไม่เสริม'?2:(box==='เสริม3'?5.5:9));}
-// ความสูงกระจกบานเลื่อน (= ฐานเสาเดิม −8) — เจ้าของสั่งเปลี่ยนแค่เสา · กระจกคงเลขเดิมจนกว่าจะสั่ง
-function glassPostLen(box,H){return H-(box==='ไม่เสริม'?2.2:(box==='เสริม3'?5.5:9.3));}
 function crossLen(base,box,W){const s=sideDed(box);
   if(base==='บานตาย')return (W-2*s-12)/2;
   if(base==='สลับ')return (W-2*s-14)/2;
@@ -169,7 +167,7 @@ function sideTopGlass(job){
   const sideH=r2(H-h1-13.5+1.2), Wp=W-w1-w2-18-0.2, Hp=H-h1-9-0.2, base=job.base;
   const g=[];
   const panes=((QTY[base]||{})['ไม่เสริม']||{})['ขวางบน']||0;
-  if(panes)g.push({label:'บานเลื่อน',w:r2(crossLen(base,'ไม่เสริม',Wp)+1.5),h:r2(glassPostLen('ไม่เสริม',Hp)-8),qty:panes});
+  if(panes)g.push({label:'บานเลื่อน',w:r2(crossLen(base,'ไม่เสริม',Wp)+1.5),h:r2(postLen('ไม่เสริม',Hp)-8),qty:panes});
   g.push({label:'ช่องแสงซ้าย',w:r2(w1+1.5),h:sideH,qty:1});
   g.push({label:'ช่องแสงขวา',w:r2(w2+1.5),h:sideH,qty:1});
   const topH=r2(h1+1.2);
@@ -386,7 +384,7 @@ function clearTopGlass(job){
   const {Wp,Hp}=clearTop(job);
   const n=Math.max(2,parseInt(job.nSlit)||4);
   const panes=((QTY[base]||{})['ไม่เสริม']||{})['ขวางบน']||0;
-  if(panes)g.push({label:'บานเลื่อน',w:r2(crossLen(base,'ไม่เสริม',Wp)+1.5),h:r2(glassPostLen('ไม่เสริม',Hp)-8),qty:panes});
+  if(panes)g.push({label:'บานเลื่อน',w:r2(crossLen(base,'ไม่เสริม',Wp)+1.5),h:r2(postLen('ไม่เสริม',Hp)-8),qty:panes});
   g.push({label:'ช่องแสง',w:r2(((W-9-(n-1)*4.5)/n)+1.6),h:r2(clearTopDc(job)+1.2),qty:n});
   return g;
 }
@@ -394,7 +392,7 @@ function clearSideGlass(job){
   const base=job.base,H=+job.H,Dc=+job.clearSize,g=[];
   const {Wp,Hp}=clearParts(job);
   const panes=((QTY[base]||{})['ไม่เสริม']||{})['ขวางบน']||0;
-  if(panes)g.push({label:'บานเลื่อน',w:r2(crossLen(base,'ไม่เสริม',Wp)+1.5),h:r2(glassPostLen('ไม่เสริม',Hp)-8),qty:panes});
+  if(panes)g.push({label:'บานเลื่อน',w:r2(crossLen(base,'ไม่เสริม',Wp)+1.5),h:r2(postLen('ไม่เสริม',Hp)-8),qty:panes});
   g.push({label:'ช่องแสง',w:r2(Dc+1.5),h:r2(H-9+1.2),qty:1});
   return g;
 }
@@ -405,7 +403,7 @@ function clearPiecesFor(job){
 function slideGlass(job){
   const base=job.base,box=job.box,W=+job.W,H=+job.H,panes=((QTY[base]||{})[box]||{})['ขวางบน']||0;
   if(!panes)return [];
-  return [{label:'บานเลื่อน',w:r2(crossLen(base,box,W)+1.5),h:r2(glassPostLen(box,H)-8),qty:panes}];
+  return [{label:'บานเลื่อน',w:r2(crossLen(base,box,W)+1.5),h:r2(postLen(box,H)-8),qty:panes}];
 }
 // ── [SCREEN] พร้อมมุ้ง: บานเลื่อน บานตาย เสริมกล่อง 4 ด้าน (เจ้าของกำหนด 7 พ.ย. 2026) ──
 //  ขนาดมุ้ง: กว้าง = (กว้างบานเลื่อน − 7.6)/2 + 4 · สูง = สูง − 10.3 · 1 บานต่อชุด (9 พ.ย. 2026 เจ้าของเปลี่ยนจาก −10.4)
