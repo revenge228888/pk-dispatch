@@ -1851,6 +1851,7 @@ const PK_READ_ACTIONS = new Set([
   'pk_offcutList','pk_railStockList','pk_railCountList','pk_equipStockList','pk_equipCountList','pk_equipLedgerCheck','pk_equipWoLog',
   'pk_equipMissedScan','pk_leftoverList',
   'pk_taskListMine','pk_taskListAll','pk_taskDashboard','pk_slipList','pk_sheetCapStatus',
+  'pk_followList','pk_followMsgs',   // [FOLLOWBOX]
   'pk_salesListMy','pk_salesGetMeasureJobs','pk_officeMeasureQueue','pk_getMeasureDetail',
   'pk_listMeasureDone','pk_techBootstrap','pk_techGetJobs',
   'pk_managerSalesList','pk_managerSalesReport',
@@ -2153,6 +2154,21 @@ function logout(){
 // ════════════════════════════════════════
 //  ENTER APP
 // ════════════════════════════════════════
+// ── [FOLLOWBOX 24 ธ.ค. 2026] 💬 กล่องตามงาน: โค้ดอยู่ gas/follow-box.js · โหลดหลังเปิดแอป ~3 วิ ตอนเครื่องว่าง · พัง = แอปปกติ · ?nofb=1 = ไม่โหลด (วัดความเร็ว) ──
+const FB_VER = '20261224a';
+function fbLoad_(){
+  try{
+    if(!CURRENT_USER || ['manager','office','sales','tech','prod'].indexOf(CURRENT_USER.role) < 0) return;
+    if(/[?&]nofb=1/.test(location.search)) return;
+    if(window.fbBoot){ window.fbBoot(); return; }
+    if(document.getElementById('fbScript')) return;
+    const go = () => { const s = document.createElement('script'); s.id = 'fbScript'; s.src = 'follow-box.js?v=' + FB_VER; s.async = true;
+      s.onload = () => { try{ window.fbBoot && window.fbBoot(); }catch(e){ console.warn('[fb] boot', e); } };
+      s.onerror = () => console.warn('[fb] โหลด follow-box.js ไม่ได้ — แอปใช้งานต่อได้ปกติ');
+      document.body.appendChild(s); };
+    setTimeout(() => { (window.requestIdleCallback || function(f){ return setTimeout(f, 0); })(go, { timeout: 4000 }); }, 3000);
+  }catch(e){ console.warn('[fb]', e); }
+}
 function enterApp(){
   if (!CURRENT_USER) return;
   document.getElementById('loginScreen').style.display = 'none';
@@ -2195,6 +2211,7 @@ function enterApp(){
   if (window._pkTaskDotInterval) clearInterval(window._pkTaskDotInterval);
   if (CURRENT_USER.role !== 'prod') window._pkTaskDotInterval = setInterval(() => { if (document.hidden) return; try { pkRefreshMyTaskDot(); } catch(e){} }, 300000);
   pkPollResumeBind_();   // [CPUTRIM] กลับมาที่แอป → ดึงที่ค้างทันที
+  fbLoad_();   // [FOLLOWBOX] 💬 กล่องตามงาน — โหลดไฟล์แยกหลังแอปพร้อม (ไม่ถ่วงการเปิด)
 
   if (window._pkSessionInterval) clearInterval(window._pkSessionInterval);
   window._pkSessionFails = 0;
