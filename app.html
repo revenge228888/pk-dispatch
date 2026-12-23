@@ -2143,6 +2143,7 @@ function logout(){
   if (!confirm('ออกจากระบบ?')) return;
   localStorage.removeItem('pk_user');
   if (window._pkSessionInterval) clearInterval(window._pkSessionInterval);
+  try { if (window.fbTeardown) window.fbTeardown(); } catch (e) {}   // 💬 [FBFIX ข้อ 8] กล่องตามงาน: หยุดดึง + เอาไอคอน/หน้าต่างออก (ไม่ค้างไปถึงคนถัดไป)
   CURRENT_USER = null;
   document.getElementById('mainApp').style.display = 'none';
   document.getElementById('loginScreen').style.display = 'flex';
@@ -2155,7 +2156,7 @@ function logout(){
 //  ENTER APP
 // ════════════════════════════════════════
 // ── [FOLLOWBOX 24 ธ.ค. 2026] 💬 กล่องตามงาน: โค้ดอยู่ gas/follow-box.js · โหลดหลังเปิดแอป ~3 วิ ตอนเครื่องว่าง · พัง = แอปปกติ · ?nofb=1 = ไม่โหลด (วัดความเร็ว) ──
-const FB_VER = '20261224a';
+const FB_VER = '20261224b';
 function fbLoad_(){
   try{
     if(!CURRENT_USER || ['manager','office','sales','tech','prod'].indexOf(CURRENT_USER.role) < 0) return;
