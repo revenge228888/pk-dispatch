@@ -45,11 +45,17 @@
     if (!it || it.kind !== 'cfLock' || it.status !== 'open' || !user) return false;
     return user.role === 'manager' || user.role === 'office' || (!!it.owner && it.owner === user.username);
   }
-  if (typeof window !== 'undefined') window.__FB = { fbSort_, fbClampPos_, fbShouldAutoOpen_, fbTickStale_, fbUnread_, fbCanAct_, fbYmd_ };
+  // [FBFIX ข้อ 12] จุด "อ่านแล้ว" = เวลาข้อความล่าสุดที่ได้รับจริง (ไม่ใช่เวลาเครื่อง — ข้อความที่เข้ามาระหว่างโหลดจะไม่ถูกนับว่าอ่าน) · ไม่ถอยหลัง
+  function fbReadMark_(msgs, prev) {
+    return (msgs || []).reduce((mx, m) => Math.max(mx, Number(m && m.at) || 0), Number(prev) || 0);
+  }
+  if (typeof window !== 'undefined') window.__FB = { fbSort_, fbClampPos_, fbShouldAutoOpen_, fbTickStale_, fbUnread_, fbCanAct_, fbYmd_, fbReadMark_ };
   if (typeof document === 'undefined') return;
 
   // ── สถานะ ──
-  const FB = { user: '', items: [], counts: { need: 0 }, tick: null, cur: '', msgs: {}, pend: {}, timer: 0, open: false, loaded: false };
+  // gen = รุ่นของ session (ออกจากระบบ/เปลี่ยนคน → +1 · คำตอบที่มาถึงทีหลังจาก session เก่าทิ้งหมด) · draft = ข้อความที่พิมพ์ค้าง แยกตามห้อง · shown = ห้องที่วาดอยู่
+  const FB = { user: '', gen: 0, items: [], counts: { need: 0 }, tick: null, cur: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false };
+  const live = (g, u) => FB.gen === g && !!CURRENT_USER && CURRENT_USER.username === u;
   const K = s => 'pk_fb_' + s + '_' + (CURRENT_USER && CURRENT_USER.username || '');
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } };
   const readMap = () => { try { return JSON.parse(ls(K('read')) || '{}'); } catch (e) { return {}; } };
@@ -122,7 +128,7 @@
     let hb = $('fbHdrBtn');
     const hb0 = document.querySelector('header .hbtns #btnRefresh');
     if (!hb && hb0) { hb = document.createElement('button'); hb.id = 'fbHdrBtn'; hb.className = 'hbtn'; hb.title = 'กล่องตามงาน'; hb.onclick = () => { ls(K('hidden'), null); fbIcon_(); fbOpen_(); }; hb0.parentNode.insertBefore(hb, hb0); }
-    if (hb) hb.style.display = ls(K('hidden')) === '1' ? '' : 'none';
+    if (hb) hb.style.display = ls(K('hidden')) === '1' ? 'inline-flex' : 'none';   // [FBFIX ข้อ 10] '' = ถอยไปใช้ CSS display:none → ปุ่มไม่เคยโผล่
     window.addEventListener('resize', fbKeepIn_);
   }
   function fbKeepIn_() { const ic = $('fbIcon'); if (!ic || ic.style.left === 'auto' || !ic.style.left) return; const p = fbClampPos_(parseFloat(ic.style.left), parseFloat(ic.style.top), 54, 54, innerWidth, innerHeight); ic.style.left = p.x + 'px'; ic.style.top = p.y + 'px'; }
@@ -144,14 +150,18 @@
   function fbToggle_() { FB.open ? fbClose_() : fbOpen_(); }
   function fbRender_() {
     const p = fbPanel_(); if (!FB.open) return;
-    const ta0 = $('fbTxt'), keep = ta0 ? ta0.value : '', focused = ta0 && document.activeElement === ta0;   // ดึงใหม่ทุก 60 วิ ห้ามลบข้อความที่พิมพ์ค้าง
+    // [FBFIX ข้อ 9] เก็บข้อความที่พิมพ์ค้างไว้กับ "ห้องที่วาดอยู่" ก่อนวาดใหม่ → เปลี่ยนห้องแล้วร่างไม่ตามไป · กลับมาห้องเดิมร่างยังอยู่
+    const ta0 = $('fbTxt'), focused = ta0 && document.activeElement === ta0 && FB.shown === FB.cur;
+    if (ta0 && FB.shown) FB.draft[FB.shown] = ta0.value;
     const stale = fbTickStale_(FB.tick, Date.now()) && FB.loaded;
     const head = '<div class="fbH">' + (FB.cur ? '<button type="button" data-fb="back" aria-label="กลับ">‹</button>' : '') + '<span>💬 กล่องตามงาน</span><span class="sp"></span>'
       + '<button type="button" data-fb="hide" title="ซ่อนไอคอน (เปิดได้จากปุ่ม 💬 บนหัว)">ซ่อนกล่อง</button><button type="button" data-fb="close" aria-label="ปิด">✕</button></div>'
       + (stale ? '<div class="fbWarn">⚠ ตัวตรวจขัดข้อง/ยังไม่ได้ตรวจล่าสุด — รายการอาจไม่ครบ</div>' : '');
     p.innerHTML = head + (FB.cur ? fbThreadHtml_() : fbListHtml_());
     if (FB.cur) { const b = p.querySelector('.fbBody'); if (b) b.scrollTop = b.scrollHeight; }
-    const ta1 = $('fbTxt'); if (ta1 && keep) { ta1.value = keep; if (focused) ta1.focus(); }
+    FB.shown = FB.cur || null;
+    const ta1 = $('fbTxt'); if (ta1 && FB.draft[FB.cur]) ta1.value = FB.draft[FB.cur];
+    if (ta1 && focused) ta1.focus();
   }
   function fbListHtml_() {
     const rm = readMap(), me = CURRENT_USER.username, its = fbSort_(FB.items);
@@ -179,7 +189,7 @@
     msgs.forEach(m => {
       if (m.type === 'backup') { h += '<div class="fbM sys">📄 เก็บสำเนาแถวงานก่อนปล่อยคิวแล้ว (ผู้จัดการ)</div>'; return; }
       const cls = m.type === 'system' ? 'sys' : m.type === 'action' ? 'act' : (m.by === me ? 'me' : '');
-      h += '<div class="fbM ' + cls + (m.pend ? ' pend' : '') + (m.fail ? ' fail' : '') + '">' + esc(m.text) + '<small>' + (m.type === 'system' ? '' : esc(m.byName || m.by) + ' · ') + (m.pend ? (m.fail ? '❌ ส่งไม่สำเร็จ — กดส่งใหม่' : 'กำลังส่ง…') : fmtT(m.at)) + '</small></div>';
+      h += '<div class="fbM ' + cls + (m.pend ? ' pend' : '') + (m.fail ? ' fail' : '') + '"' + (m.fail ? ' data-fbretry="' + esc(m.rq) + '" style="cursor:pointer"' : '') + '>' + esc(m.text) + '<small>' + (m.type === 'system' ? '' : esc(m.byName || m.by) + ' · ') + (m.pend ? (m.fail ? '❌ ส่งไม่สำเร็จ — กดส่งใหม่' : 'กำลังส่ง…') : fmtT(m.at)) + '</small></div>';
     });
     h += '</div>';
     if (it && fbCanAct_(it, CURRENT_USER)) {
@@ -192,7 +202,12 @@
 
   // ── กด ──
   async function fbClick_(e) {
-    const t = e.target.closest('[data-fb],[data-fbo],[data-fba],[data-fbr]'); if (!t) return;
+    const t = e.target.closest('[data-fb],[data-fbo],[data-fba],[data-fbr],[data-fbretry]'); if (!t) return;
+    if (t.dataset.fbretry) {   // [FBFIX ข้อ 7] ส่งใหม่ "ข้อความที่กด" (ของเดิมผูกทุกอันเข้ากับข้อความล่าสุด)
+      const m = (FB.pend[FB.cur] || []).filter(x => x.rq === t.dataset.fbretry && x.fail)[0];
+      if (m) fbSend_(m);
+      return;
+    }
     if (t.dataset.fbo) { fbThread_(t.dataset.fbo); return; }
     if (t.dataset.fba) { fbAct_(t.dataset.fba, t); return; }
     if (t.dataset.fbr) { fbHoldGo_(t.dataset.fbr); return; }
@@ -205,34 +220,45 @@
     else if (a === 'send') fbSend_();
     else if (a === 'snooze') fbSnooze_(t);
   }
-  async function fbThread_(id) {
+  // fresh = เพิ่งเขียนเอง → ขอ worker อ่านชีตใหม่ ไม่ใช้ของที่จำไว้ 15 วิ
+  async function fbThread_(id, fresh) {
+    const g = FB.gen, u = FB.user;
     FB.cur = id; fbRender_();
     if (id === '__new_chat__') return;
-    const it = FB.items.filter(x => x.id === id)[0];
-    const r = await fbRead_('/follow-msgs', 'pk_followMsgs', { followId: id });
-    if (r && r.ok) { FB.msgs[id] = r.msgs || []; if (it) { const rm = readMap(); rm[id] = Math.max(Number((it.data || {}).lastMsgAt || 0), Date.now()); ls(K('read'), JSON.stringify(rm)); } }
-    else say('โหลดข้อความไม่ได้: ' + ((r && r.error) || 'เน็ต?'));
+    const r = await fbRead_('/follow-msgs', 'pk_followMsgs', fresh ? { followId: id, fresh: true } : { followId: id });
+    if (!live(g, u)) return;   // [FBFIX ข้อ 8] ออกจากระบบ/เปลี่ยนคนระหว่างรอ → ทิ้ง
+    if (r && r.ok) { FB.msgs[id] = r.msgs || []; const rm = readMap(); rm[id] = fbReadMark_(FB.msgs[id], rm[id]); ls(K('read'), JSON.stringify(rm)); }   // [FBFIX ข้อ 12]
+    else if (FB.cur === id) say('โหลดข้อความไม่ได้: ' + ((r && r.error) || 'เน็ต?'));
     if (FB.cur === id) fbRender_(); fbBadge_();
   }
   async function fbSend_(retry) {
+    const g = FB.gen, u = FB.user;
     const ta = $('fbTxt'), text = retry ? retry.text : String(ta && ta.value || '').trim();
     if (!text) return;
-    const cur = FB.cur, m = retry || { pend: true, text: text, by: CURRENT_USER.username, byName: CURRENT_USER.name || CURRENT_USER.username, type: 'msg', rq: rid() };
-    m.fail = false;
-    if (!retry) { (FB.pend[cur] = FB.pend[cur] || []).push(m); if (ta) ta.value = ''; }
+    const cur = retry ? retry.room : FB.cur;   // [FBFIX ข้อ 7] ส่งใหม่ = ห้องเดิมของข้อความนั้น
+    const m = retry || { pend: true, text: text, by: CURRENT_USER.username, byName: CURRENT_USER.name || CURRENT_USER.username, type: 'msg', rq: rid(), room: cur };
+    if (m.sending) return;
+    m.fail = false; m.sending = true;
+    if (!retry) { (FB.pend[cur] = FB.pend[cur] || []).push(m); if (ta) ta.value = ''; FB.draft[cur] = ''; }
     fbRender_();
     let r; try { r = await call({ action: 'pk_followSend', followId: cur === '__new_chat__' ? '' : cur, text: text, requestId: m.rq }); } catch (e) { r = { ok: false, error: e.message }; }
+    m.sending = false;
+    if (!live(g, u)) return;
     if (r && r.ok) {
       FB.pend[cur] = (FB.pend[cur] || []).filter(x => x !== m);
-      await fbLoad_();
-      fbThread_(r.followId || cur);
-    } else { m.fail = true; fbRender_(); say('ส่งไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?') + ' — กดส่งใหม่ได้'); fbRetryBind_(m); }
+      const nid = r.followId || cur;
+      if (cur === '__new_chat__' && nid !== cur && (FB.pend[cur] || []).length) { FB.pend[nid] = (FB.pend[nid] || []).concat(FB.pend[cur].map(x => { x.room = nid; return x; })); FB.pend[cur] = []; }
+      await fbLoad_(true);
+      if (!live(g, u)) return;
+      if (FB.cur === cur) fbThread_(nid, true);   // [FBFIX ข้อ 9] ย้ายไปห้องอื่นแล้ว → ไม่ดึงกลับ
+    } else { m.fail = true; if (FB.cur === cur) fbRender_(); say('ส่งไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?') + ' — แตะข้อความเพื่อส่งใหม่'); }
   }
-  function fbRetryBind_(m) { setTimeout(() => { const els = document.querySelectorAll('#fbPanel .fbM.fail'); els.forEach(el => { el.style.cursor = 'pointer'; el.onclick = () => fbSend_(m); }); }, 0); }
   async function fbSnooze_(btn) {
+    const g = FB.gen, u = FB.user;
     btn.disabled = true; btn.textContent = 'กำลังบันทึก…';
     const r = await call({ action: 'pk_followSnooze', followId: FB.cur, requestId: rid() }).catch(e => ({ ok: false, error: e.message }));
-    if (r && r.ok) { say('จะเตือนอีกครั้งใน 1 ชั่วโมง'); FB.cur = ''; await fbLoad_(); fbRender_(); }
+    if (!live(g, u)) return;
+    if (r && r.ok) { say('จะเตือนอีกครั้งใน 1 ชั่วโมง'); FB.cur = ''; await fbLoad_(true); if (live(g, u)) fbRender_(); }
     else { btn.disabled = false; btn.textContent = '⏰ เตือนอีกครั้งใน 1 ชม.'; say('เลื่อนไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?')); }
   }
   async function fbAct_(act, btn) {
@@ -248,39 +274,61 @@
   }
   function fbHoldGo_(date) { fbDoAct_('cfHold', date, null); }
   async function fbDoAct_(act, date, btn) {
+    const g = FB.gen, u = FB.user;
     const box = document.querySelector('#fbPanel .fbA'); if (box) box.querySelectorAll('button').forEach(b => { b.disabled = true; });
     if (btn) btn.textContent = 'กำลังบันทึก…';
     const body = { action: 'pk_followAct', followId: FB.cur, act: act, requestId: rid() };
     if (date) body.date = date;
     let r; try { r = await call(body); } catch (e) { r = null; }
     if (!r) { try { r = await call(body); } catch (e) { r = { ok: false, error: 'เชื่อมต่อไม่ได้' }; } }   // เน็ตหลุด → ลองซ้ำด้วย requestId เดิม (server ไม่ทำซ้ำ)
+    if (!live(g, u)) return;
     if (r && r.ok) {
       say(act === 'cfConfirm' ? '✅ คอนเฟิร์มคิวแล้ว' : act === 'cfRelease' ? '🗑 ปล่อยคิวแล้ว' : '⏳ ล็อกไว้ก่อนแล้ว');
-      const id = FB.cur; await fbLoad_(); fbThread_(id);
-    } else { say('ไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?')); await fbLoad_(); fbRender_(); }
+      const id = body.followId; await fbLoad_(true); if (live(g, u) && FB.cur === id) fbThread_(id, true);
+    } else { say('ไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?')); await fbLoad_(true); if (live(g, u)) fbRender_(); }
   }
 
   // ── โหลด / ดึงใหม่ ──
-  async function fbLoad_() {
-    const r = await fbRead_('/follow-list', 'pk_followList', {});
+  async function fbLoad_(fresh) {
+    const g = FB.gen, u = FB.user;
+    const r = await fbRead_('/follow-list', 'pk_followList', fresh ? { fresh: true } : {});
+    if (!live(g, u)) return false;   // [FBFIX ข้อ 8] คำตอบของ session เก่า ห้ามทับของคนใหม่
     if (!r || !r.ok) return false;
     FB.items = r.items || []; FB.counts = r.counts || { need: 0 }; FB.tick = r.tick || null; FB.loaded = true;
     fbBadge_(); if (FB.open && !FB.cur) fbRender_();
     return true;
   }
+  // [FBFIX ข้อ 8] ออกจากระบบ (app ไม่โหลดหน้าใหม่) → หยุดดึง + เอากล่อง/ไอคอน/ปุ่มออก + ล้างของในหน่วยความจำ
+  function fbTeardown() {
+    FB.gen++;
+    if (FB.timer) clearInterval(FB.timer);
+    window.removeEventListener('resize', fbKeepIn_);
+    ['fbIcon', 'fbPanel', 'fbHdrBtn'].forEach(id => { const el = $(id); if (el) el.remove(); });
+    Object.assign(FB, { user: '', items: [], counts: { need: 0 }, tick: null, cur: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false });
+  }
   async function fbBoot() {
-    if (!CURRENT_USER || ['manager', 'office', 'sales', 'tech', 'prod'].indexOf(CURRENT_USER.role) < 0) return;
-    if (FB.user && FB.user !== CURRENT_USER.username) { fbClose_(); FB.items = []; FB.msgs = {}; FB.pend = {}; FB.cur = ''; FB.loaded = false; }
+    if (!CURRENT_USER || ['manager', 'office', 'sales', 'tech', 'prod'].indexOf(CURRENT_USER.role) < 0) { if (FB.user) fbTeardown(); return; }
+    if (FB.user && FB.user !== CURRENT_USER.username) fbTeardown();
     FB.user = CURRENT_USER.username;
+    const g = FB.gen, u = FB.user;
     fbCss_(); fbIcon_(); fbPanel_();
     if (CURRENT_USER.role === 'manager' && ls(K('ensure')) !== fbYmd_(Date.now())) {   // ติดตั้งตัวตรวจวันละครั้ง (ไม่รอ)
-      call({ action: 'pk_followEnsure' }).then(r => { if (r && r.ok) ls(K('ensure'), fbYmd_(Date.now())); }).catch(() => {});
+      call({ action: 'pk_followEnsure' }).then(r => { if (r && r.ok && live(g, u)) ls(K('ensure'), fbYmd_(Date.now())); }).catch(() => {});
     }
     const okLoad = await fbLoad_();
+    if (!live(g, u)) return;
     const today = fbYmd_(Date.now());
     if (okLoad && fbShouldAutoOpen_(FB.counts, ls(K('hidden')) === '1', ls(K('auto')), today)) { ls(K('auto'), today); fbOpen_(); }
     if (FB.timer) clearInterval(FB.timer);
-    FB.timer = setInterval(() => { if (document.hidden) return; fbLoad_().then(() => { if (FB.open && FB.cur && FB.cur !== '__new_chat__') fbThread_(FB.cur); }); }, 60000);
+    // [FBFIX ข้อ 11] รอบก่อนยังไม่จบ = ข้ามรอบนี้ (เน็ตช้าไม่ซ้อนคำขอ) · ออกจากระบบไปแล้ว = ปิดตัวเอง
+    FB.timer = setInterval(() => {
+      if (!CURRENT_USER || CURRENT_USER.username !== u) { fbTeardown(); return; }
+      if (document.hidden || FB.busy) return;
+      FB.busy = true;
+      fbLoad_().then(() => (live(g, u) && FB.open && FB.cur && FB.cur !== '__new_chat__') ? fbThread_(FB.cur) : null)
+        .catch(() => {}).then(() => { if (FB.gen === g) FB.busy = false; });
+    }, 60000);
   }
   window.fbBoot = fbBoot;
+  window.fbTeardown = fbTeardown;
 })();
