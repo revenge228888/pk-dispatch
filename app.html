@@ -6724,6 +6724,7 @@ async function fslPickSave(unlink){
     if(!res || !res.ok) throw new Error((res && res.error) || 'บันทึกไม่สำเร็จ');
     if(res.missing && res.missing.length) throw new Error('ไม่พบงานนี้ในคิวแล้ว (อาจถูกลบ) — กดค้นหาใหม่');
     r.wos=wos; _fsl.pick=null; toast(unlink?'ยกเลิกการผูกแล้ว':'🔗 ผูกใบผลิตแล้ว'); fslRender_();
+    try{ window.fbRefresh && window.fbRefresh(); }catch(e){}   // 💬 [FBWO] กล่องตามงานดึงใหม่ทันที
   }catch(e){ toast('⚠ '+(e.message||e)); }
 }
 function fslRender_(){
@@ -21418,6 +21419,7 @@ async function pkpSave(){
     if(r.equip&&r.equip.error) _svMsg+=' · ❌ ปรับสต็อกไม่สำเร็จ ('+r.equip.error+') — กด 🧾 ตรวจตัดย้อนหลัง ในคลังอุปกรณ์';
     _svMsg+=pkpQApplyResult_(r.woId, r.qlink);
     toast(_svMsg);
+    if(r.qlink && r.qlink.linked && r.qlink.linked.length){ try{ window.fbRefresh && window.fbRefresh(); }catch(e){} }   // 💬 [FBWO] ผูกคิวแล้ว → กล่องตามงานดึงใหม่ทันที
     if(pkpKind==='glass'){ pkpKindApply_(); pkpGlUploadPending_(); }   // [GLASS] ได้เลข WO แล้ว → ประทับ+อัปโหลดไฟล์ที่เลือกไว้
     try{localStorage.removeItem(PKP_DRAFT_KEY);}catch(e){}   // บันทึกสำเร็จ → ล้าง draft ค้าง
     pkpLoadList();
