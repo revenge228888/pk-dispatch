@@ -51,8 +51,20 @@
     return Number(d.lastMsgAt || 0) > Number((readMap || {})[it.id] || 0) && d.lastMsgBy !== me;
   }
   function fbCanAct_(it, user) {
-    if (!it || it.kind !== 'cfLock' || it.status !== 'open' || !user) return false;
+    if (!it || it.status !== 'open' || !user) return false;
+    if (it.kind === 'woMissing') return user.role === 'manager' || user.role === 'office';   // [FBWO] ผูก WO = ออฟฟิศ/ผู้จัดการ (= server)
+    if (it.kind !== 'cfLock') return false;
     return user.role === 'manager' || user.role === 'office' || (!!it.owner && it.owner === user.username);
+  }
+  // [FBWO] รายการใบผลิตให้เลือก: ค้นหา (ชื่อ/เลข WO) หรือใบที่ระบบแนะนำ + ใบที่ติ๊กไว้อยู่บนสุดเสมอ · E = ตัวช่วยของหน้าเว็บ (fslNameKey_/fslState_)
+  function fbWoPick_(w, E) {
+    const q = E.fslNameKey_(w.q), qq = String(w.q || '').trim().toUpperCase();
+    const view = j => ({ woId: j.woId, name: j.customerName, installDate: j.installDate || '', state: E.fslState_(j), why: '' });
+    let list = (w.cands || []).map(c => ({ woId: c.woId, name: c.customerName, installDate: c.installDate, state: c.state, why: c.why }));
+    if (qq) list = (w.jobs || []).filter(j => (q.length >= 2 && E.fslNameKey_(j.customerName).indexOf(q) >= 0) || String(j.woId).toUpperCase().indexOf(qq) >= 0)
+      .sort((a, b) => String(b.woId).localeCompare(String(a.woId))).slice(0, 20).map(view);
+    (w.sel || []).slice().reverse().forEach(id => { if (!list.some(x => x.woId === id)) { const j = (w.jobs || []).filter(x => x.woId === id)[0]; if (j) list.unshift(view(j)); } });
+    return list.map(x => Object.assign(x, { on: (w.sel || []).indexOf(x.woId) >= 0, other: !!(w.lt && w.lt[x.woId] && w.lt[x.woId] !== w.jobId) }));
   }
   // [FBFIX ข้อ 12] จุด "อ่านแล้ว" = เวลาข้อความล่าสุดที่ได้รับจริง (ไม่ใช่เวลาเครื่อง — ข้อความที่เข้ามาระหว่างโหลดจะไม่ถูกนับว่าอ่าน) · ไม่ถอยหลัง
   function fbReadMark_(msgs, prev) {
@@ -77,12 +89,12 @@
     const rank = k => { const i = FB_FOLDERS.map(x => x.key).indexOf(k); return i < 0 ? 99 : i; };
     return out.sort((a, b) => rank(a.key) - rank(b.key));
   }
-  if (typeof window !== 'undefined') window.__FB = { fbSort_, fbClampPos_, fbShouldAutoOpen_, fbTickStale_, fbUnread_, fbCanAct_, fbYmd_, fbReadMark_, fbTickText_, fbFolders_ };
+  if (typeof window !== 'undefined') window.__FB = { fbSort_, fbClampPos_, fbShouldAutoOpen_, fbTickStale_, fbUnread_, fbCanAct_, fbYmd_, fbReadMark_, fbTickText_, fbFolders_, fbWoPick_ };
   if (typeof document === 'undefined') return;
 
   // ── สถานะ ──
   // gen = รุ่นของ session (ออกจากระบบ/เปลี่ยนคน → +1 · คำตอบที่มาถึงทีหลังจาก session เก่าทิ้งหมด) · draft = ข้อความที่พิมพ์ค้าง แยกตามห้อง · shown = ห้องที่วาดอยู่
-  const FB = { user: '', gen: 0, items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false };
+  const FB = { user: '', gen: 0, items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false, wo: null };   // wo = ตัวเลือกใบผลิตของเรื่อง woMissing ที่เปิดอยู่
   const live = (g, u) => FB.gen === g && !!CURRENT_USER && CURRENT_USER.username === u;
   const K = s => 'pk_fb_' + s + '_' + (CURRENT_USER && CURRENT_USER.username || '');
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } };
@@ -171,7 +183,16 @@
   // ── หน้าต่าง ──
   function fbPanel_() {
     let p = $('fbPanel');
-    if (!p) { p = document.createElement('div'); p.id = 'fbPanel'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'กล่องตามงาน'); document.body.appendChild(p); p.addEventListener('click', fbClick_); }
+    if (!p) { p = document.createElement('div'); p.id = 'fbPanel'; p.setAttribute('role', 'dialog'); p.setAttribute('aria-label', 'กล่องตามงาน'); document.body.appendChild(p); p.addEventListener('click', fbClick_);
+      // [FBWO] พิมพ์ค้น = วาดเฉพาะรายการ (ช่องพิมพ์ไม่หลุดโฟกัส) · ติ๊ก = อัปเดตปุ่ม (ไม่วาดทั้งหน้า)
+      p.addEventListener('input', e => { if (e.target && e.target.id === 'fbWoQ' && FB.wo && FB.wo.st === 'ok') { FB.wo.q = e.target.value; const L = $('fbWoL'); if (L) L.innerHTML = fbWoListHtml_(); } });
+      p.addEventListener('change', e => {
+        const w = e.target && e.target.dataset && e.target.dataset.fbw; if (!w || !FB.wo || FB.wo.st !== 'ok') return;
+        const s = FB.wo.sel, i = s.indexOf(w);
+        if (e.target.checked && i < 0) s.push(w); if (!e.target.checked && i >= 0) s.splice(i, 1);
+        const b = p.querySelector('[data-fba="woLink"]'); if (b) b.textContent = '🔗 ผูก WO (' + s.length + ' ใบ)';
+      });
+    }
     return p;
   }
   function fbOpen_() { FB.open = true; fbPanel_().classList.add('on'); fbRender_(); }
@@ -236,13 +257,64 @@
       const cls = m.type === 'system' ? 'sys' : m.type === 'action' ? 'act' : (m.by === me ? 'me' : '');
       h += '<div class="fbM ' + cls + (m.pend ? ' pend' : '') + (m.fail ? ' fail' : '') + '"' + (m.fail ? ' data-fbretry="' + esc(m.rq) + '" style="cursor:pointer"' : '') + '>' + esc(m.text) + '<small>' + (m.type === 'system' ? '' : esc(m.byName || m.by) + ' · ') + (m.pend ? (m.fail ? '❌ ส่งไม่สำเร็จ — กดส่งใหม่' : 'กำลังส่ง…') : fmtT(m.at)) + '</small></div>';
     });
+    const woAct = it && it.kind === 'woMissing' && fbCanAct_(it, CURRENT_USER);
+    if (woAct) h += fbWoHtml_(it);
     h += '</div>';
-    if (it && fbCanAct_(it, CURRENT_USER)) {
+    if (woAct) {
+      const n = FB.wo && FB.wo.id === it.id && FB.wo.st === 'ok' ? FB.wo.sel.length : 0;
+      h += '<div class="fbA">' + (FB.wo && FB.wo.id === it.id && FB.wo.st === 'ok' ? '<button type="button" class="p" data-fba="woLink">🔗 ผูก WO (' + n + ' ใบ)</button>' : '') + '<button type="button" data-fba="woNone">🚫 ไม่ต้องมี WO</button></div>';
+    } else if (it && fbCanAct_(it, CURRENT_USER)) {
       h += '<div class="fbA"><button type="button" class="p" data-fba="cfConfirm">✅ คอนเฟิร์มคิว</button><button type="button" data-fba="hold">⏳ ล็อกไว้ก่อน</button><button type="button" class="d" data-fba="cfRelease">🗑 ปล่อยคิว</button></div>';
     }
     if (it && it.status === 'open' && it.kind !== 'chat') h += '<div class="fbA" style="border-top:0;padding-top:0"><button type="button" data-fb="snooze">⏰ เตือนอีกครั้งใน 1 ชม.</button></div>';
     h += '<div class="fbIn"><textarea id="fbTxt" maxlength="1000" placeholder="พิมพ์ถาม/ตอบ…" aria-label="ข้อความ"></textarea><button type="button" class="p" data-fb="send">ส่ง</button></div>';
     return h;
+  }
+
+  // [FBWO] ส่วนเลือกใบผลิต (ท้ายข้อความในเรื่อง) · ใช้ตัวแนะนำเดียวกับปุ่ม 🔄 หางานแทน (fslSuggest_ ใน app.html)
+  const fbWoE_ = () => (typeof fslSuggest_ === 'function' && typeof getFillSlotDataFast === 'function' && typeof fslNameKey_ === 'function' && typeof fslState_ === 'function') ? { fslNameKey_: fslNameKey_, fslState_: fslState_ } : null;
+  const fbThai_ = ymd => (typeof fslThai_ === 'function' ? fslThai_(ymd) : (ymd || '-'));
+  function fbWoListHtml_() {
+    const E = fbWoE_(), w = FB.wo; if (!E || !w || w.st !== 'ok') return '';
+    const list = fbWoPick_(w, E);
+    if (!list.length) return '<div style="font-size:12.5px;color:#5b6470;padding:4px 0">ไม่พบใบที่น่าจะใช่ — พิมพ์ค้นชื่อลูกค้าหรือเลข WO</div>';
+    return list.map(c => '<label style="display:flex;gap:8px;align-items:flex-start;padding:5px 2px;font-size:13px;cursor:pointer"><input type="checkbox" data-fbw="' + esc(c.woId) + '"' + (c.on ? ' checked' : '') + ' style="margin-top:3px">'
+      + '<span><b style="font-family:monospace">' + esc(c.woId) + '</b> ' + esc(c.name) + '<small style="display:block;color:#5b6470">ติดตั้ง ' + esc(fbThai_(c.installDate)) + ' · ' + esc(c.state) + (c.why ? ' · ' + esc(c.why) : '') + (c.other ? ' · <span style="color:#cf222e">ผูกกับงานอื่นอยู่</span>' : '') + '</small></span></label>').join('');
+  }
+  function fbWoHtml_(it) {
+    const w = FB.wo && FB.wo.id === it.id ? FB.wo : null;
+    let h = '<div style="margin-top:10px;border-top:1px dashed #d8d3c8;padding-top:8px"><div style="font-weight:700;font-size:13px;margin-bottom:4px">🔗 เลือกใบผลิตของงานนี้</div>';
+    if (!fbWoE_() || (w && w.st === 'na')) h += '<div style="font-size:12.5px;color:#5b6470">หน้านี้เลือกใบผลิตไม่ได้ — ผูกจากปุ่ม 🔄 หางานแทน หรือฟอร์มใบผลิต</div>';
+    else if (!w || w.st === 'loading') h += '<div style="font-size:12.5px;color:#5b6470">⏳ กำลังหาใบผลิตที่น่าจะใช่…</div>';
+    else if (w.st === 'err') h += '<div style="font-size:12.5px;color:#cf222e">โหลดใบผลิตไม่ได้: ' + esc(w.err) + ' <button type="button" data-fb="woReload" style="min-height:28px;padding:2px 8px">ลองใหม่</button></div>';
+    else {
+      if ((w.row.wos || []).length) h += '<div style="font-size:12.5px;color:#9a4b00;margin-bottom:4px">งานนี้ผูก ' + esc(w.row.wos.join(', ')) + ' อยู่แล้ว — กล่องจะปิดเรื่องเองในรอบตรวจถัดไป</div>';
+      else if (w.level) h += '<div style="font-size:12.5px;color:#1a7f37;margin-bottom:4px">ระบบติ๊กใบที่น่าจะใช่ให้แล้ว — ตรวจก่อนกดผูก</div>';
+      h += '<input id="fbWoQ" placeholder="ค้นชื่อลูกค้า หรือเลข WO" value="' + esc(w.q) + '" style="width:100%;box-sizing:border-box;font:inherit;padding:6px 8px;border:1px solid #d8d3c8;border-radius:8px;margin-bottom:4px" aria-label="ค้นใบผลิต">'
+        + '<div id="fbWoL">' + fbWoListHtml_() + '</div>';
+    }
+    return h + '</div>';
+  }
+  async function fbWoLoad_(it, force) {
+    if (!fbWoE_()) { FB.wo = { id: it.id, st: 'na' }; return; }
+    if (!force && FB.wo && FB.wo.id === it.id && FB.wo.st !== 'err') return;
+    const g = FB.gen, u = FB.user, d0 = String((it.data || {}).installDate || ''), jobId = String((it.data || {}).jobId || '');
+    const base = /^\d{4}-\d{2}-\d{2}$/.test(d0) ? d0 : fslToday_();
+    FB.wo = { id: it.id, st: 'loading' };
+    if (FB.cur === it.id) fbRender_();
+    let nw;
+    try {
+      let r = await getFillSlotDataFast(fslAddDays_(base, -30), fslAddDays_(base, 30));   // = ช่วงเดียวกับฟอร์มใบผลิต (คิว ±30 วัน · ใบผลิตทั้งหมด)
+      if (typeof pkuFslHidePicked_ === 'function') r = pkuFslHidePicked_(r);
+      if (!r || !r.ok) throw new Error((r && r.error) || 'โหลดไม่สำเร็จ');
+      const lt = {}; (r.queue || []).forEach(q => (q.wos || []).forEach(w => { lt[w] = q.id; }));
+      const row = (r.queue || []).filter(q => q.id === jobId)[0] || { id: jobId, customer: String((it.data || {}).customer || ''), date: base, wos: [] };
+      const sg = fslSuggest_(row, r.jobs || [], lt, fslToday_());
+      nw = { id: it.id, jobId: jobId, st: 'ok', row: row, jobs: r.jobs || [], lt: lt, cands: sg.cands || [], sel: (sg.pick || []).slice(), level: sg.level || '', q: '' };
+    } catch (e) { nw = { id: it.id, st: 'err', err: (e && e.message) || String(e) }; }
+    if (!live(g, u) || !FB.wo || FB.wo.id !== it.id) return;   // เปลี่ยนคน/เปลี่ยนเรื่องระหว่างรอ → ทิ้ง
+    FB.wo = nw;
+    if (FB.cur === it.id) fbRender_();
   }
 
   // ── กด ──
@@ -266,6 +338,7 @@
     else if (a === 'send') fbSend_();
     else if (a === 'snooze') fbSnooze_(t);
     else if (a === 'ticknow') fbTickNow_(t);
+    else if (a === 'woReload') { const it = FB.items.filter(x => x.id === FB.cur)[0]; if (it) fbWoLoad_(it, true); }
   }
   // fresh = เพิ่งเขียนเอง → ขอ worker อ่านชีตใหม่ ไม่ใช้ของที่จำไว้ 15 วิ
   async function fbThread_(id, fresh) {
@@ -279,6 +352,8 @@
     if (r && r.ok) { FB.msgs[id] = r.msgs || []; const rm = readMap(); rm[id] = fbReadMark_(FB.msgs[id], rm[id]); ls(K('read'), JSON.stringify(rm)); }   // [FBFIX ข้อ 12]
     else if (FB.cur === id) say('โหลดข้อความไม่ได้: ' + ((r && r.error) || 'เน็ต?'));
     if (FB.cur === id) fbRender_(); fbBadge_();
+    const it1 = FB.items.filter(x => x.id === id)[0];   // [FBWO] เปิดเรื่องยังไม่ผูก WO → หาใบผลิตที่น่าจะใช่ (ครั้งเดียวต่อเรื่อง)
+    if (it1 && it1.kind === 'woMissing' && FB.cur === id && fbCanAct_(it1, CURRENT_USER)) fbWoLoad_(it1);
   }
   async function fbSend_(retry) {
     const g = FB.gen, u = FB.user;
@@ -329,22 +404,32 @@
       box.innerHTML = '<span style="align-self:center">ลูกค้านัดโอนวันไหน?</span><button type="button" class="p" data-fbr="' + d0 + '">วันนี้ (' + d0.slice(8) + ')</button><button type="button" class="p" data-fbr="' + d1 + '">พรุ่งนี้ (' + d1.slice(8) + ')</button><button type="button" data-fb="redraw">ยกเลิก</button>';
       return;
     }
+    const cust = (it.data || {}).customer || it.title;
+    if (act === 'woLink') {   // [FBWO]
+      const w = FB.wo && FB.wo.id === it.id && FB.wo.st === 'ok' ? FB.wo : null;
+      if (!w || !w.sel.length) { say('ติ๊กเลือกใบผลิตก่อน'); return; }
+      if (!confirm('ผูก ' + w.sel.join(', ') + ' กับงาน "' + cust + '" ?')) return;
+      fbDoAct_(act, null, btn, { wos: w.sel.slice() }); return;
+    }
+    if (act === 'woNone') { if (!confirm('งาน "' + cust + '" ไม่ต้องมีใบผลิต (WO) ?\n(เช่น งานซ่อม/งานที่ไม่ต้องผลิต · ระบบจะไม่ตามงานนี้อีก)')) return; fbDoAct_(act, null, btn); return; }
     if (act === 'cfRelease' && !confirm('ปล่อยคิว "' + ((it.data || {}).customer || it.title) + '" ?\nงานจะถูกลบออกจากปฏิทิน (ย้อนกลับไม่ได้)')) return;
     if (act === 'cfConfirm' && !confirm('คอนเฟิร์มคิว "' + ((it.data || {}).customer || it.title) + '" ?\n(ลูกค้าโอนมัดจำแล้ว)')) return;
     fbDoAct_(act, null, btn);
   }
   function fbHoldGo_(date) { fbDoAct_('cfHold', date, null); }
-  async function fbDoAct_(act, date, btn) {
+  async function fbDoAct_(act, date, btn, extra) {
     const g = FB.gen, u = FB.user;
     const box = document.querySelector('#fbPanel .fbA'); if (box) box.querySelectorAll('button').forEach(b => { b.disabled = true; });
     if (btn) btn.textContent = 'กำลังบันทึก…';
     const body = { action: 'pk_followAct', followId: FB.cur, act: act, requestId: rid() };
     if (date) body.date = date;
+    if (extra) Object.assign(body, extra);
     let r; try { r = await call(body); } catch (e) { r = null; }
     if (!r) { try { r = await call(body); } catch (e) { r = { ok: false, error: 'เชื่อมต่อไม่ได้' }; } }   // เน็ตหลุด → ลองซ้ำด้วย requestId เดิม (server ไม่ทำซ้ำ)
     if (!live(g, u)) return;
     if (r && r.ok) {
-      say(act === 'cfConfirm' ? '✅ คอนเฟิร์มคิวแล้ว' : act === 'cfRelease' ? '🗑 ปล่อยคิวแล้ว' : '⏳ ล็อกไว้ก่อนแล้ว');
+      say(act === 'cfConfirm' ? '✅ คอนเฟิร์มคิวแล้ว' : act === 'cfRelease' ? '🗑 ปล่อยคิวแล้ว' : act === 'woLink' ? '🔗 ผูกใบผลิตแล้ว' : act === 'woNone' ? '🚫 บันทึกว่าไม่ต้องมี WO แล้ว' : '⏳ ล็อกไว้ก่อนแล้ว');
+      if (act === 'woLink' || act === 'woNone') FB.wo = null;
       const id = body.followId; await fbLoad_(true); if (live(g, u) && FB.cur === id) fbThread_(id, true);
     } else { say('ไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?')); await fbLoad_(true); if (live(g, u)) fbRender_(); }
   }
@@ -365,7 +450,7 @@
     if (FB.timer) clearInterval(FB.timer);
     window.removeEventListener('resize', fbKeepIn_);
     ['fbIcon', 'fbPanel', 'fbHdrBtn'].forEach(id => { const el = $(id); if (el) el.remove(); });
-    Object.assign(FB, { user: '', items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false });
+    Object.assign(FB, { user: '', items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false, wo: null });
   }
   async function fbBoot() {
     if (!CURRENT_USER || ['manager', 'office', 'sales', 'tech', 'prod'].indexOf(CURRENT_USER.role) < 0) { if (FB.user) fbTeardown(); return; }
