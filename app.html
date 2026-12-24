@@ -3783,7 +3783,7 @@ function expenseInit(){
 
 function expenseResetForm(){
   _expCat = '';
-  const today = new Date().toISOString().slice(0,10);
+  const today = pkTodayStr_();
   const d = document.getElementById('expDate'); if (d){ d.value = today; updateDateDisplay(d); }
   const st = document.getElementById('expSubType'); if (st) st.innerHTML = '<option value="">— เลือกหมวดก่อน —</option>';
   ['expDetail','expAmount','expNote','expPayee','expVehicle','expPayeeBank','expPayeeAccount','expJobRef'].forEach(id => { const el=document.getElementById(id); if (el) el.value=''; });
@@ -3970,8 +3970,8 @@ function expWageSelType(t, btn){
     _salData = null;
     document.getElementById('expSalResult').style.display = 'none';
     const now = new Date(), y = now.getFullYear(), m = now.getMonth();
-    document.getElementById('expSalFrom').value = new Date(y,m,1).toISOString().slice(0,10);
-    document.getElementById('expSalTo').value = new Date(y,m+1,0).toISOString().slice(0,10);
+    document.getElementById('expSalFrom').value = pkYmd_(new Date(y,m,1));
+    document.getElementById('expSalTo').value = pkYmd_(new Date(y,m+1,0));
   }
 }
 
@@ -4838,10 +4838,10 @@ function expenseDetailOpen(id){
   // 3. ผู้รับ + ธนาคาร + เลขบัญชี (กล่องเด่น) หรือ ทะเบียนรถ
   let recBlock;
   if (isTravel){
-    recBlock = '<div class="exp-dt-row"><span class="k">🚗 ทะเบียนรถ</span><span class="v">' + (it.vehicle||'-') + '</span></div>';
+    recBlock = '<div class="exp-dt-row"><span class="k">🚗 ทะเบียนรถ</span><span class="v">' + escHtml(it.vehicle||'-') + '</span></div>';
   } else {
     recBlock = '<div class="exp-bank-box">' +
-      '<div class="exp-dt-row" style="border:none;padding:3px 0;"><span class="k">ผู้รับเงิน</span><span class="v">' + (it.payee||'-') + '</span></div>' +
+      '<div class="exp-dt-row" style="border:none;padding:3px 0;"><span class="k">ผู้รับเงิน</span><span class="v">' + escHtml(it.payee||'-') + '</span></div>' +
       '<div class="exp-dt-row" style="border:none;padding:3px 0;"><span class="k">ธนาคาร</span><span class="v">' + (it.payeeBank||'-') + '</span></div>' +
       '<div class="exp-dt-row" style="border:none;padding:3px 0;"><span class="k">เลขบัญชี</span><span class="v" style="font-family:var(--mono);">' + (it.payeeAccount||'-') + (it.payeeAccount ? ' <button type="button" onclick="pkCopyAccount(\'' + String(it.payeeAccount).replace(/'/g,"\\'") + '\',this)" style="background:var(--surf2);border:1px solid var(--bdr);border-radius:6px;color:var(--blu);cursor:pointer;font-size:11px;padding:2px 8px;margin-left:8px;">📋 คัดลอก</button>' : '') + '</span></div></div>';
   }
@@ -4851,7 +4851,7 @@ function expenseDetailOpen(id){
   const slip     = it.slipUrl ? '<div class="exp-dt-row"><span class="k">สลิปโอน</span><span class="v">' + expThumbHtml_(it.slipUrl, 'สลิปโอน') + '</span></div>' : '';
   const qrBox    = (it.status !== 'จ่ายแล้ว' && _expQrMap[it.id]) ? expQrPayHtml_([it]) : '';   // [EXPQR]
   const approved = it.approvedBy ? '<div class="exp-dt-row"><span class="k">ผู้ตรวจ</span><span class="v">' + it.approvedBy + (ad?(' · '+ad):'') + '</span></div>' : '';
-  const note     = it.note ? '<div style="margin-top:10px;font-size:12px;color:var(--mu);white-space:pre-wrap;border-top:1px solid var(--bdr);padding-top:8px;">📝 ' + it.note + '</div>' : '';
+  const note     = it.note ? '<div style="margin-top:10px;font-size:12px;color:var(--mu);white-space:pre-wrap;border-top:1px solid var(--bdr);padding-top:8px;">📝 ' + escHtml(it.note) + '</div>' : '';
 
   let actions = '';
   if (CURRENT_USER.role === 'manager'){
@@ -4969,7 +4969,7 @@ function expenseOwnEditOpen(id){
     bg.innerHTML = '<div class="modal" style="padding:18px;max-width:520px;"><h3 style="margin:0 0 12px;">✏️ แก้ใบเบิก</h3><div id="expOwnEditBody"></div></div>';
     bg.onclick=function(e){ if(e.target===bg) expenseOwnEditClose(); }; document.body.appendChild(bg);
   }
-  const date = it.date ? new Date(it.date).toISOString().slice(0,10) : '';
+  const date = it.date ? pkYmd_(new Date(it.date)) : '';
   document.getElementById('expOwnEditBody').innerHTML =
     '<div class="fg"><label class="fl">วันที่</label><input class="fi" id="expOwnDate" type="date" value="'+escAttr(date)+'"></div>' +
     '<div class="fg"><label class="fl">รายละเอียด</label><textarea class="fi" id="expOwnDetail" rows="2" style="resize:vertical;">'+escHtml(it.detail||'')+'</textarea></div>' +
@@ -6227,7 +6227,7 @@ function renderRecentBookings(){
     _bkRecent.map(r => `
       <div class="bk-recent-item">
         <span class="bk-id">${r.sheet} #${r.id}</span>
-        <span>${r.customer}</span>
+        <span>${escHtml(r.customer)}</span>
         <span class="bk-meta">${r.date}${r.team?' · '+r.team:''} · ฿${fmt(r.amount)} · รอ CF</span>
       </div>
     `).join('');
@@ -6935,13 +6935,13 @@ function assignRenderBoard(){
          + '<div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">'
          +   '<div>'
          +     (!_asDirty&&j.seq?'<span style="color:var(--acc);font-weight:600;">'+j.seq+'.</span> ':'')
-         +     (_asPins[team]===j.id?'📌 ':'')+(j.glass?'🔷 ':'')+'<b>'+(j.customer||'-')+'</b>'
+         +     (_asPins[team]===j.id?'📌 ':'')+(j.glass?'🔷 ':'')+'<b>'+escHtml(j.customer||'-')+'</b>'
          +     ' <span style="color:'+(noScore?'var(--rd)':diffColor)+';">['+(noScore?'⚠️ ไม่มีคะแนน':(j.difficulty+' '+j.score))+']</span>'
          +     (j.kind==='measure'?' <span style="color:var(--mu);font-size:11px;">วัด</span>':'')
          +     (bad?' <span style="color:var(--rd);font-weight:600;">⚠️ ผิดกติกา</span>':'')
          +     (j.hasCoord===false?' <span style="color:var(--rd);font-size:11px;">📍ไม่มีพิกัด</span>':(!_asDirty&&j.legKm!=null? ' <span style="color:var(--mu);">· '+j.legKm+' กม.</span>':''))
-         +     (jobTxt? '<br><span style="font-size:12px;">📋 '+jobTxt+'</span>':'')
-         +     (j.address? '<br><span style="font-size:11px;color:var(--mu);">'+j.address+'</span>':'')
+         +     (jobTxt? '<br><span style="font-size:12px;">📋 '+escHtml(jobTxt)+'</span>':'')
+         +     (j.address? '<br><span style="font-size:11px;color:var(--mu);">'+escHtml(j.address)+'</span>':'')
          +     (j.why? '<br><span style="font-size:11px;color:var(--mu);">เหตุผล: '+j.why+'</span>':'')
          +   '</div>'
          +   '<div style="display:flex;flex-direction:column;gap:3px;align-items:flex-end;">'
@@ -7367,8 +7367,8 @@ async function showTeamDetail(team, date){
           <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;flex-wrap:wrap;">
             <div style="flex:1;min-width:200px;">
               <div style="font-family:var(--mono);font-size:10px;color:var(--mu);">${j.orderLabel} · ${j.id}</div>
-              <div style="font-weight:600;font-size:13px;margin-top:2px;">${j.name||'-'}</div>
-              ${j.address?`<div style="font-size:11px;color:var(--mu);margin-top:2px;">📍 ${j.address}</div>`:''}
+              <div style="font-weight:600;font-size:13px;margin-top:2px;">${escHtml(j.name||'-')}</div>
+              ${j.address?`<div style="font-size:11px;color:var(--mu);margin-top:2px;">📍 ${escHtml(j.address)}</div>`:''}
               ${jobTelHtml(j.note)}
               ${j.description?`<div style="font-size:11px;color:var(--blu);margin-top:2px;">🔧 ${j.description}</div>`:''}
             </div>
@@ -7740,7 +7740,7 @@ async function loadJobTable(){
     window._officeJobs = allJobs;  // เก็บไว้สำหรับ showOfficePhoto
     tb.innerHTML = allJobs.map((j, idx) => `<tr>
       <td style="font-family:var(--mono);font-size:11px;color:var(--mu);">${j.orderLabel}</td>
-      <td><div style="font-weight:600;font-size:13px;">${j.name}</div><div style="font-size:11px;color:var(--mu);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${j.address}">${j.address}</div>${jobTelHtml(j.note)}</td>
+      <td><div style="font-weight:600;font-size:13px;">${escHtml(j.name)}</div><div style="font-size:11px;color:var(--mu);max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${j.address}">${j.address}</div>${jobTelHtml(j.note)}</td>
       <td style="font-size:12px;">${j._team}</td>
       <td style="font-size:12px;color:${j.worker?'var(--blu)':'var(--mu)'};">${j.worker||'-'}</td>
       <td style="font-family:var(--mono);font-size:12px;color:var(--acc);">${j.amount?'฿'+fmt(j.amount):'-'}</td>
@@ -8554,8 +8554,8 @@ function salesMeasureRender(){
         <div class="t-jobnum">${j.orderLabel}</div>
         <span class="badge ${statusClass[j.status]||'bp'}">${statusLabel[j.status]||'รอรับงาน'}</span>
       </div>
-      <div class="t-jobname">${j.name}</div>
-      ${j.status !== 'pending' && j.address ? `<div class="t-jobaddr">📍 ${j.address}</div>` : ''}
+      <div class="t-jobname">${escHtml(j.name)}</div>
+      ${j.status !== 'pending' && j.address ? `<div class="t-jobaddr">📍 ${escHtml(j.address)}</div>` : ''}
       ${j.status === 'pending' ? `<div class="t-jobaddr" style="color:var(--mu);font-style:italic;">📍 (กดรับงานเพื่อดูที่อยู่)</div>` : ''}
       ${j.status!=='pending' ? jobTelHtml(j.note) : ''}
       ${j.description ? `<div class="t-jobdesc">📐 ${j.description}</div>` : ''}
@@ -8960,17 +8960,17 @@ async function salesLoadMy(){
         ${r.items.map(j => `<tr>
           <td style="font-family:var(--mono);font-size:11px;color:var(--mu);">${(j.kind==='measure'||/^M\d+$/i.test(j.id))?'📏':'🔧'} ${j.id}</td>
           <td style="font-family:var(--mono);font-size:12px;">${j.date}</td>
-          <td><div style="font-weight:600;font-size:13px;">${j.customer}</div>
-              <div style="font-size:11px;color:var(--mu);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${j.address}">${j.address}${j.mapLink?` <a class="lnk" href="${j.mapLink}" target="_blank">🗺</a>`:''}</div></td>
-          <td style="font-size:12px;max-width:160px;">${j.job||'-'}</td>
+          <td><div style="font-weight:600;font-size:13px;">${escHtml(j.customer)}</div>
+              <div style="font-size:11px;color:var(--mu);max-width:220px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${escHtml(j.address)}">${escHtml(j.address)}${j.mapLink?` <a class="lnk" href="${escHtml(j.mapLink)}" target="_blank">🗺</a>`:''}</div></td>
+          <td style="font-size:12px;max-width:160px;">${escHtml(j.job||'-')}</td>
           <td style="font-family:var(--mono);font-size:12px;color:var(--acc);">${j.amount?'฿'+fmt(j.amount):'-'}</td>
           <td><span class="badge ${j.status==='ยืนยันแล้ว'?'bd':'bp'}">${j.status}</span></td>
           <td style="font-size:12px;color:${j.team?'var(--blu)':'var(--mu)'};">${j.team||'-'}</td>
           <td>
             ${j.status==='รอ CF' ? `
-              <button class="btn btn-g btn-sm" onclick='salesOpenEdit(${JSON.stringify(j).replace(/'/g,"\\'")})'>แก้</button>
+              <button class="btn btn-g btn-sm" onclick="salesOpenEdit(${escHtml(JSON.stringify(j))})">แก้</button>
               <button class="btn btn-d btn-sm" onclick="salesDelete('${j.id}')">ลบ</button>
-            ` : `<button class="btn btn-g btn-sm" title="แก้รายละเอียด/ยอด (วันที่-คะแนนให้ออฟฟิศเปลี่ยน)" onclick='salesOpenEdit(${JSON.stringify(j).replace(/'/g,"\\'")})'>แก้</button>`}
+            ` : `<button class="btn btn-g btn-sm" title="แก้รายละเอียด/ยอด (วันที่-คะแนนให้ออฟฟิศเปลี่ยน)" onclick="salesOpenEdit(${escHtml(JSON.stringify(j))})">แก้</button>`}
           </td>
         </tr>`).join('')}
       </tbody></table></div>`;
@@ -9393,8 +9393,8 @@ function techRenderJobs(){
           <span class="badge ${statusClass[j.status]||'bp'}">${isContinued ? '➡ ต่องาน' : statusLabel[j.status]}</span>
         </div>
         ${j.kind === 'measure' ? `<div style="margin:2px 0 4px;"><span style="display:inline-block;padding:2px 10px;border-radius:99px;background:rgba(74,158,255,.15);color:var(--blu);border:1px solid var(--blu);font-size:12px;font-weight:700;">📐 งานวัด</span></div>` : ''}
-        <div class="t-jobname">${j.name}</div>
-        ${j.status !== 'pending' && j.address ? `<div class="t-jobaddr">📍 ${j.address}</div>` : ''}
+        <div class="t-jobname">${escHtml(j.name)}</div>
+        ${j.status !== 'pending' && j.address ? `<div class="t-jobaddr">📍 ${escHtml(j.address)}</div>` : ''}
         ${j.status === 'pending' ? `<div class="t-jobaddr" style="color:var(--mu);font-style:italic;">📍 (กดรับงานเพื่อดูที่อยู่)</div>` : ''}
         ${j.status!=='pending' ? jobTelHtml(j.note) : ''}
         ${j.description ? `<div class="t-jobdesc">🔧 ${j.description}</div>` : ''}
@@ -15368,7 +15368,7 @@ function recordsRender(){
           <div class="rec-id">${r.id}</div>
           <div class="rec-when">${updatedDate}</div>
         </div>
-        <div class="rec-cust">👤 ${r.customerName || '(ไม่มีชื่อ)'}</div>
+        <div class="rec-cust">👤 ${escHtml(r.customerName || '(ไม่มีชื่อ)')}</div>
         <div class="rec-meta">
           ${r.customerPhone ? `<span>📞 ${telFmt(r.customerPhone)}</span>` : ''}
           <span>📋 <b>${r.entryCount}</b> รายการ</span>
@@ -15670,7 +15670,7 @@ function recordRenderForm(){
   const jobOptions = ['<option value="">— ไม่ผูกกับงาน —</option>']
     .concat(_recForm.recentJobs.map(j => {
       const sel = j.id === _recForm.linkedJobId ? ' selected' : '';
-      return `<option value="${j.id}"${sel}>${j.id} · ${j.name||''} · ${fmtD(j.date)}</option>`;
+      return `<option value="${j.id}"${sel}>${j.id} · ${escHtml(j.name||'')} · ${fmtD(j.date)}</option>`;
     }));
   // ถ้า linkedJobId เก่ามีแต่ไม่อยู่ใน recent (เกิน 30 วัน) — เพิ่มไว้ด้วย
   if (_recForm.linkedJobId && !_recForm.recentJobs.find(j => j.id === _recForm.linkedJobId)) {
@@ -16982,7 +16982,7 @@ function quoteRenderForm(){
   const jobOptions = ['<option value="">— ไม่ผูกกับงาน —</option>']
     .concat(_quoForm.recentJobs.map(j => {
       const sel = j.id === _quoForm.linkedJobId ? ' selected' : '';
-      return `<option value="${j.id}"${sel}>${j.id} · ${j.name||''} · ${fmtD(j.date)}</option>`;
+      return `<option value="${j.id}"${sel}>${j.id} · ${escHtml(j.name||'')} · ${fmtD(j.date)}</option>`;
     }));
   if (_quoForm.linkedJobId && !_quoForm.recentJobs.find(j => j.id === _quoForm.linkedJobId)) {
     jobOptions.push(`<option value="${_quoForm.linkedJobId}" selected>${_quoForm.linkedJobId} · (เก่า)</option>`);
@@ -21695,7 +21695,7 @@ function pkpProdSheetsHTML_(o){
     for(var k=pg.length;k<PER;k++) blocks.push(emptyRow(''));   // แถวเปล่าไม่ใส่เลข — เลขจริงยึดตามที่กรอก
     var body=blocks.join(SPACER);
     sheets+='<div class="sheet" data-wo="'+esc(o.woId)+'" data-fn="'+esc(pkpWoFileName_(o.woId,o.customer))+'">'+headHTML()+'<table>'+THEAD+'<tbody>'+body+'</tbody></table>'+signHTML
-      +'<div class="foot"><span>PK Queue System · ใบผลิต</span><span>หน้า '+(pi+1)+'/'+pages.length+' · พิมพ์ '+thDate(new Date().toISOString().slice(0,10))+'</span></div></div>';
+      +'<div class="foot"><span>PK Queue System · ใบผลิต</span><span>หน้า '+(pi+1)+'/'+pages.length+' · พิมพ์ '+thDate(pkTodayStr_())+'</span></div></div>';
   });
   // ── ใบผลิตแยก: บานเลื่อน/บานเปิด — เลย์เอาต์การ์ดต่อบาน (อ่านง่ายสำหรับงานประกอบ ไม่ใช้ตารางมุ้งจีบ) ──
   if(scutItems.length){
@@ -21720,7 +21720,7 @@ function pkpProdSheetsHTML_(o){
     spages.forEach(function(pg,pi){
       sheets+='<div class="sheet" data-wo="'+esc(o.woId)+'" data-fn="'+esc(pkpWoFileName_(o.woId,o.customer))+'">'+headHTML('Production Order · ใบผลิตมุ้งบานเลื่อน/บานเปิด')
         +'<div class="scp-grid">'+pg.join('')+'</div>'+signHTML
-        +'<div class="foot"><span>PK Queue System · ใบผลิตมุ้งบานเลื่อน/บานเปิด — ใบตัดราง: ติ๊กใบนี้ในรายการเดือนแล้วกด 🪚 จัดตัดราง · เลขบานตรงตามลำดับที่กรอก</span><span>หน้า '+(pi+1)+'/'+spages.length+' · พิมพ์ '+thDate(new Date().toISOString().slice(0,10))+'</span></div></div>';
+        +'<div class="foot"><span>PK Queue System · ใบผลิตมุ้งบานเลื่อน/บานเปิด — ใบตัดราง: ติ๊กใบนี้ในรายการเดือนแล้วกด 🪚 จัดตัดราง · เลขบานตรงตามลำดับที่กรอก</span><span>หน้า '+(pi+1)+'/'+spages.length+' · พิมพ์ '+thDate(pkTodayStr_())+'</span></div></div>';
     });
   }
   return sheets;
@@ -21830,7 +21830,7 @@ function pkpGlassSheetsHTML_(o){
     // ⑤ รายการไฟล์แนบ
     filePages('รายการไฟล์แนบ', false).forEach(function(p){ pages.push({ label:p.label, body:info2+p.body }); });
   }
-  var fn=pkpWoFileName_(o.woId,o.customer), today=thDate(new Date().toISOString().slice(0,10));
+  var fn=pkpWoFileName_(o.woId,o.customer), today=thDate(pkTodayStr_());
   return pages.map(function(p,pi){
     return '<div class="sheet" data-wo="'+esc(o.woId)+'" data-fn="'+esc(fn)+'">'+head(p.label)+p.body+(p.sign?signHTML:'')
       +'<div class="foot"><span>PK Queue System · ใบผลิตงานกระจก'+(p.label!=='ใบผลิตงานกระจก'?' · '+esc(p.label):'')+'</span><span>หน้า '+(pi+1)+'/'+pages.length+' · พิมพ์ '+today+'</span></div></div>';
@@ -22386,7 +22386,7 @@ function slpNormTime(v){
   if(!m)return v;
   return String(m[1]).padStart(2,'0')+':'+String(m[2]).padStart(2,'0');
 }
-function slpEdit(id,f,v){const r=_slpRecords.find(x=>x.id===id);if(!r)return;if(f==='amount')r.amount=v===''?'':parseFloat(v);else if(f==='printed'){r.printed=!!v;r.printedAt=v?new Date().toISOString().slice(0,10):'';}else r[f]=v;slpQueueSave(r);slpFooter();}
+function slpEdit(id,f,v){const r=_slpRecords.find(x=>x.id===id);if(!r)return;if(f==='amount')r.amount=v===''?'':parseFloat(v);else if(f==='printed'){r.printed=!!v;r.printedAt=v?pkTodayStr_():'';}else r[f]=v;slpQueueSave(r);slpFooter();}
 async function slpAddRow(){const r=slpNew();_slpRecords.push(r);try{await slpSave(r);slpRender();}catch(e){_slpRecords.pop();toast(e.message);}}
 async function slpDelete(id){const rec=_slpRecords.find(x=>x.id===id);const warn=rec&&rec.taskId?'\n\n⚠ ยอดนี้ผูกกับงานขอสลิปอยู่ — ติ๊กในงานจะถูกเอาออก และยอดจะหายจากรายการที่ขอ':'';if(!confirm('ลบรายการสลิปนี้?'+warn))return;const out=await call({action:'pk_slipDelete',id});if(out.ok){_slpRecords=_slpRecords.filter(r=>r.id!==id);_slpSelection.delete(id);slpRender();}else toast(out.error||'ลบไม่สำเร็จ');}
 
@@ -22632,7 +22632,7 @@ async function slpMarkSelected(on, ids){
   const rs = ids ? _slpRecords.filter(r => ids.indexOf(r.id) !== -1)
                  : _slpRecords.filter(r => _slpSelection.has(r.id));
   if (!rs.length){ toast('ยังไม่ได้เลือกรายการ'); return; }
-  const at = on ? new Date().toISOString().slice(0,10) : '';
+  const at = on ? pkTodayStr_() : '';
   const prev = rs.map(r => ({ r:r, printed:r.printed, printedAt:r.printedAt }));
   rs.forEach(r => { r.printed = on; r.printedAt = at; });   // optimistic
   slpRender();
@@ -22837,7 +22837,7 @@ function slpRunPrint(mark){
   setTimeout(()=>{ w.print(); },300);
   if(mark) slpMarkSelected(true, ids);   // ทำเครื่องหมายทันที ไม่รอ popup (ระบุ ids ตรง — ไม่พึ่ง selection)
 }
-async function slpExportExcel(){const vis=slpVisible();if(!vis.length)return toast('ไม่มีรายการให้ export');const rows=[['ลำดับ','วันที่','เวลา','ยอด (บาท)','มีสลิป','พิมพ์แล้ว','พิมพ์เมื่อ','หมายเหตุ']];vis.forEach((r,i)=>rows.push([i+1,r.date||'',r.time||'',r.amount===''?'':+r.amount,r.img?'มี':'ไม่มี',r.printed?'พิมพ์แล้ว':'ยังไม่พิมพ์',r.printedAt||'',r.note||'']));rows.push([],['','','รวม',vis.reduce((s,r)=>s+(+r.amount||0),0)]);const stamp=new Date().toISOString().slice(0,10);
+async function slpExportExcel(){const vis=slpVisible();if(!vis.length)return toast('ไม่มีรายการให้ export');const rows=[['ลำดับ','วันที่','เวลา','ยอด (บาท)','มีสลิป','พิมพ์แล้ว','พิมพ์เมื่อ','หมายเหตุ']];vis.forEach((r,i)=>rows.push([i+1,r.date||'',r.time||'',r.amount===''?'':+r.amount,r.img?'มี':'ไม่มี',r.printed?'พิมพ์แล้ว':'ยังไม่พิมพ์',r.printedAt||'',r.note||'']));rows.push([],['','','รวม',vis.reduce((s,r)=>s+(+r.amount||0),0)]);const stamp=pkTodayStr_();
   // ⚠ export ตามมุมมองที่กรองอยู่ (default = เดือนปัจจุบัน) → ใส่เดือนในหัวตาราง+ชื่อไฟล์ กันเข้าใจผิดว่าได้ทั้งทะเบียน
   const _m=slpEl('slpMonth').value,_mTag=(_m==='all'?'ทั้งหมด':_m),fname='slips-'+_mTag+'-'+stamp;
   rows.unshift(['ช่วงที่ export: '+_mTag,'','','','','','','']);
@@ -23396,7 +23396,7 @@ let _cpTab = 'timeline', _cpCustomer = null, _cpQuotes = [], _cpQuoteState = 'id
 function custProfileClose(){ var modal=document.getElementById('crm2Modal'); if(modal) modal.classList.remove('on'); }
 function custProfileTab(tab){ _cpTab=tab; custProfileRender(); }
 function custProfileQuoteOpen(index){ var q=_cpQuotes[index]; if(q) quoteOpenView(q.id); }
-function custProfileQuoteDate_(createdAt){ var d=new Date(Number(createdAt)||createdAt); return isNaN(d.getTime()) ? '-' : d.toISOString().slice(0,10); }
+function custProfileQuoteDate_(createdAt){ var d=new Date(Number(createdAt)||createdAt); return isNaN(d.getTime()) ? '-' : pkYmd_(d); }
 function custProfileAmount_(value){ return '฿'+(Number(value)||0).toLocaleString('th-TH',{minimumFractionDigits:0,maximumFractionDigits:2})+' (ต่อใบ)'; }
 
 function custProfileRender(){
