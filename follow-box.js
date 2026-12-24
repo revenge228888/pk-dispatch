@@ -52,10 +52,13 @@
   }
   function fbCanAct_(it, user) {
     if (!it || it.status !== 'open' || !user) return false;
-    if (it.kind === 'woMissing') return user.role === 'manager' || user.role === 'office';   // [FBWO] ผูก WO = ออฟฟิศ/ผู้จัดการ (= server)
+    if (it.kind === 'woMissing' || it.kind === 'slipNoImg') return user.role === 'manager' || user.role === 'office';   // [FBWO] ผูก WO · [FBSLIP] แนบสลิป = ออฟฟิศ/ผู้จัดการ (= server)
     if (it.kind !== 'cfLock') return false;
     return user.role === 'manager' || user.role === 'office' || (!!it.owner && it.owner === user.username);
   }
+  // [FBSLIP] ข้อความยอดสลิป (ฟังก์ชันล้วน)
+  function fbSlipAmt_(v) { return v === '' || v == null || isNaN(Number(v)) ? '-' : Number(v).toLocaleString('th-TH', { minimumFractionDigits: 2, maximumFractionDigits: 2 }); }
+  function fbSlipWhen_(s) { const p = String((s && s.date) || '').split('-'); return (p.length === 3 ? Number(p[2]) + '/' + Number(p[1]) + '/' + String(Number(p[0]) + 543).slice(2) : 'ไม่ระบุวันที่') + (s && s.time ? ' ' + s.time : ''); }
   // [FBWO] รายการใบผลิตให้เลือก: ค้นหา (ชื่อ/เลข WO) หรือใบที่ระบบแนะนำ + ใบที่ติ๊กไว้อยู่บนสุดเสมอ · E = ตัวช่วยของหน้าเว็บ (fslNameKey_/fslState_)
   function fbWoPick_(w, E) {
     const q = E.fslNameKey_(w.q), qq = String(w.q || '').trim().toUpperCase();
@@ -89,12 +92,12 @@
     const rank = k => { const i = FB_FOLDERS.map(x => x.key).indexOf(k); return i < 0 ? 99 : i; };
     return out.sort((a, b) => rank(a.key) - rank(b.key));
   }
-  if (typeof window !== 'undefined') window.__FB = { fbSort_, fbClampPos_, fbShouldAutoOpen_, fbTickStale_, fbUnread_, fbCanAct_, fbYmd_, fbReadMark_, fbTickText_, fbFolders_, fbWoPick_ };
+  if (typeof window !== 'undefined') window.__FB = { fbSort_, fbClampPos_, fbShouldAutoOpen_, fbTickStale_, fbUnread_, fbCanAct_, fbYmd_, fbReadMark_, fbTickText_, fbFolders_, fbWoPick_, fbSlipAmt_, fbSlipWhen_ };
   if (typeof document === 'undefined') return;
 
   // ── สถานะ ──
   // gen = รุ่นของ session (ออกจากระบบ/เปลี่ยนคน → +1 · คำตอบที่มาถึงทีหลังจาก session เก่าทิ้งหมด) · draft = ข้อความที่พิมพ์ค้าง แยกตามห้อง · shown = ห้องที่วาดอยู่
-  const FB = { user: '', gen: 0, items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false, wo: null };   // wo = ตัวเลือกใบผลิตของเรื่อง woMissing ที่เปิดอยู่
+  const FB = { user: '', gen: 0, items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false, wo: null, slip: null };   // wo = ตัวเลือกใบผลิตของเรื่อง woMissing ที่เปิดอยู่
   const live = (g, u) => FB.gen === g && !!CURRENT_USER && CURRENT_USER.username === u;
   const K = s => 'pk_fb_' + s + '_' + (CURRENT_USER && CURRENT_USER.username || '');
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } };
@@ -134,6 +137,10 @@
       + '#fbPanel .fbFd{display:flex;align-items:center;gap:10px}#fbPanel .fbFi{font-size:22px}#fbPanel .fbFt{flex:1;min-width:0}#fbPanel .fbFn{background:#e5484d;color:#fff;border-radius:10px;padding:2px 8px;font-size:12px;font-weight:700;white-space:nowrap}#fbPanel .fbFc{color:#5b6470;font-size:13px}'
       + '#fbPanel .fbWarn{background:#fff4e5;color:#9a4b00;padding:6px 10px;font-size:12.5px}'
       + '#fbHdrBtn{display:none}'
+      + '.fbOv{position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:12px}.fbOv.top{z-index:9010}'
+      + '.fbOv .fbBox{background:#fffdf9;color:#1b1f24;border-radius:14px;width:min(460px,100%);max-height:calc(100vh - 24px);overflow:auto;padding:14px;font-size:14px;box-shadow:0 14px 40px rgba(0,0,0,.3)}'
+      + '.fbOv button{font:inherit;border:1px solid #d8d3c8;background:#f3f1ec;color:inherit;border-radius:8px;padding:6px 12px;min-height:38px;cursor:pointer}.fbOv button.p{background:#15803d;border-color:#15803d;color:#fff;font-weight:700}.fbOv button:disabled{opacity:.55}'
+      + '.fbOv .fbSr{display:flex;align-items:center;gap:8px;border:1px solid #d8d3c8;border-radius:10px;padding:8px 10px;margin:6px 0;background:#fff}.fbOv .fbSr .t{flex:1;min-width:0}.fbOv .fbSr small{display:block;color:#5b6470}'
       + '@media(max-width:600px){#fbPanel{right:0;left:0;bottom:0;top:0;width:100%;height:100%;border-radius:0}}';
     document.head.appendChild(s);
   }
@@ -263,6 +270,8 @@
     if (woAct) {
       const n = FB.wo && FB.wo.id === it.id && FB.wo.st === 'ok' ? FB.wo.sel.length : 0;
       h += '<div class="fbA">' + (FB.wo && FB.wo.id === it.id && FB.wo.st === 'ok' ? '<button type="button" class="p" data-fba="woLink">🔗 ผูก WO (' + n + ' ใบ)</button>' : '') + '<button type="button" data-fba="woNone">🚫 ไม่ต้องมี WO</button></div>';
+    } else if (it && it.kind === 'slipNoImg' && fbCanAct_(it, CURRENT_USER)) {   // [FBSLIP] แชตเห็นแค่ข้อความสั้น · แนบรูปในหน้าแยก (เจ้าของ: ไม่ใส่ช่องแนบในแชต)
+      h += '<div class="fbA"><button type="button" class="p" data-fba="slipOpen">📎 เปิดหน้าแนบสลิป (' + (((it.data || {}).list || []).length) + ' ยอด)</button></div>';
     } else if (it && fbCanAct_(it, CURRENT_USER)) {
       h += '<div class="fbA"><button type="button" class="p" data-fba="cfConfirm">✅ คอนเฟิร์มคิว</button><button type="button" data-fba="hold">⏳ ล็อกไว้ก่อน</button><button type="button" class="d" data-fba="cfRelease">🗑 ปล่อยคิว</button></div>';
     }
@@ -315,6 +324,87 @@
     if (!live(g, u) || !FB.wo || FB.wo.id !== it.id) return;   // เปลี่ยนคน/เปลี่ยนเรื่องระหว่างรอ → ทิ้ง
     FB.wo = nw;
     if (FB.cur === it.id) fbRender_();
+  }
+
+  // ── [FBSLIP] หน้าแนบสลิปรายยอด (หน้าต่างแยกจากแชต) · ผูกรูปกับ "ยอดที่กด" เท่านั้น (id ตรง) · ยืนยันรูปก่อนบันทึกทุกครั้ง ──
+  function fbSlipCompress_(file) {
+    return new Promise((ok, no) => {
+      const rd = new FileReader();
+      rd.onerror = () => no(new Error('อ่านไฟล์ไม่ได้'));
+      rd.onload = ev => {
+        const im = new Image();
+        im.onerror = () => no(new Error('ไฟล์นี้ไม่ใช่รูป'));
+        im.onload = () => { let w = im.width, h = im.height; const mx = 1280; if (w > mx || h > mx) { const r = Math.min(mx / w, mx / h); w = Math.round(w * r); h = Math.round(h * r); } const c = document.createElement('canvas'); c.width = w; c.height = h; c.getContext('2d').drawImage(im, 0, 0, w, h); ok(c.toDataURL('image/jpeg', 0.8)); };
+        im.src = ev.target.result;
+      };
+      rd.readAsDataURL(file);
+    });
+  }
+  function fbSlipConfirm_(src, label) {
+    return new Promise(res => {
+      const m = document.createElement('div'); m.className = 'fbOv top'; m.id = 'fbSlipC';
+      m.innerHTML = '<div class="fbBox"><b>' + esc(label) + '</b><img src="' + esc(src) + '" alt="สลิปที่เลือก" style="display:block;max-width:100%;max-height:58vh;object-fit:contain;margin:10px auto;border-radius:8px">'
+        + '<div style="color:#9a4b00;font-size:13px;margin-bottom:8px">⚠ ยังไม่บันทึก — ตรวจว่ายอด/วันที่ในรูปตรงกับยอดนี้ก่อนกดยืนยัน</div>'
+        + '<div style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="p" data-c="ok" style="flex:1">✓ ยืนยันแนบ (บันทึกเลย)</button><button type="button" data-c="no">ยกเลิก</button></div></div>';
+      document.body.appendChild(m);
+      const done = v => { m.remove(); res(v); };
+      m.querySelectorAll('[data-c]').forEach(b => { b.onclick = () => done(b.dataset.c === 'ok'); });
+      m.onclick = e => { if (e.target === m) done(false); };
+    });
+  }
+  function fbSlipHtml_(fid) {
+    const it = FB.items.filter(x => x.id === fid)[0], st = FB.slip.st;
+    const list = ((it && it.data) || {}).list || [];
+    let h = '<div class="fbBox"><div style="display:flex;align-items:center;gap:8px"><b style="flex:1">🧾 แนบสลิปรายยอด</b><button type="button" data-fs="close" aria-label="ปิด">✕</button></div>'
+      + '<div style="color:#5b6470;font-size:12.5px;margin:4px 0 6px">กด 📎 ที่ยอดไหน = รูปเข้ายอดนั้น · ระบบให้ดูรูปก่อนบันทึกทุกครั้ง</div>';
+    const shown = list.slice();
+    Object.keys(st).forEach(id => { if (!shown.some(s => s.id === id) && st[id].s) shown.push(st[id].s); });   // ยอดที่เพิ่งแนบ (หลุดจากรายการแล้ว) ยังโชว์ผล
+    if (!shown.length) h += '<p style="text-align:center;color:#1a7f37">✅ ไม่มียอดรอสลิปแล้ว</p>';
+    shown.forEach(s => {
+      const x = st[s.id] || {};
+      h += '<div class="fbSr"><div class="t"><b>฿' + esc(fbSlipAmt_(s.amount)) + '</b>' + (s.book === 'VAT' ? ' <span style="color:#1f6feb">📘 VAT</span>' : '')
+        + '<small>' + esc(fbSlipWhen_(s)) + (s.task ? ' · ขอสลิปแล้ว' : '') + '</small>' + (x.msg ? '<small style="color:' + (x.ok ? '#1a7f37' : '#9a4b00') + '">' + esc(x.msg) + '</small>' : '') + '</div>'
+        + (x.ok || x.busy || x.taken ? '' : '<button type="button" data-fsa="' + esc(s.id) + '">📎 แนบรูป</button>') + '</div>';
+    });
+    return h + '<input type="file" accept="image/*" id="fbSlipF" style="display:none"></div>';
+  }
+  function fbSlipDraw_() { const m = $('fbSlipM'); if (m && FB.slip) m.innerHTML = fbSlipHtml_(FB.slip.fid); }
+  function fbSlipOpen_(fid) {
+    FB.slip = { fid: fid, st: {}, pick: '' };
+    let m = $('fbSlipM');
+    if (!m) {
+      m = document.createElement('div'); m.className = 'fbOv'; m.id = 'fbSlipM'; document.body.appendChild(m);
+      m.addEventListener('click', e => {
+        if (e.target === m) return fbSlipClose_();
+        const t = e.target.closest('[data-fs],[data-fsa]'); if (!t) return;
+        if (t.dataset.fs === 'close') return fbSlipClose_();
+        if (t.dataset.fsa) { FB.slip.pick = t.dataset.fsa; const f = $('fbSlipF'); if (f) { f.value = ''; f.click(); } }
+      });
+      m.addEventListener('change', e => { if (e.target && e.target.id === 'fbSlipF') fbSlipPicked_(e.target); });
+    }
+    fbSlipDraw_();
+  }
+  async function fbSlipClose_() {
+    const m = $('fbSlipM'); if (m) m.remove();
+    const fid = FB.slip && FB.slip.fid, any = FB.slip && Object.keys(FB.slip.st).some(k => FB.slip.st[k].ok);
+    FB.slip = null;
+    if (any && fid) { const g = FB.gen, u = FB.user; await fbLoad_(true); if (live(g, u) && FB.cur === fid) fbThread_(fid, true); }
+  }
+  async function fbSlipPicked_(inp) {
+    const S = FB.slip, file = inp.files && inp.files[0]; if (!S || !file) return;
+    const g = FB.gen, u = FB.user, sid = S.pick, it = FB.items.filter(x => x.id === S.fid)[0];
+    const s = (((it && it.data) || {}).list || []).filter(x => x.id === sid)[0]; if (!s) return;
+    let img; try { img = await fbSlipCompress_(file); } catch (e) { S.st[sid] = { s: s, msg: '⚠ ' + e.message }; fbSlipDraw_(); return; }
+    if (!(await fbSlipConfirm_(img, 'แนบเป็นสลิปยอด ฿' + fbSlipAmt_(s.amount) + ' · ' + fbSlipWhen_(s) + (s.book === 'VAT' ? ' (VAT)' : '') + ' ?'))) return;
+    if (FB.slip !== S || !live(g, u)) return;
+    S.st[sid] = { s: s, busy: true, msg: '⏳ กำลังบันทึก…' }; fbSlipDraw_();
+    const body = { action: 'pk_followAct', followId: S.fid, act: 'slipAttach', slipId: sid, img: img, requestId: rid() };
+    let r; try { r = await call(body); } catch (e) { r = null; }
+    if (!r) { try { r = await call(body); } catch (e) { r = { ok: false, error: 'เชื่อมต่อไม่ได้' }; } }   // เน็ตหลุด → ลองซ้ำ requestId เดิม (server ไม่บันทึกซ้ำ)
+    if (!live(g, u) || FB.slip !== S) return;
+    S.st[sid] = r && r.ok ? { s: s, ok: true, msg: '✅ แนบแล้ว' } : { s: s, taken: !!(r && r.taken), msg: r && r.taken ? '🔒 ยอดนี้มีคนแนบสลิปแล้ว' : '⚠ ไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?') + ' — กดแนบใหม่ได้' };
+    if (r && r.ok) say('📎 แนบสลิปแล้ว');
+    fbSlipDraw_();
   }
 
   // ── กด ──
@@ -411,6 +501,7 @@
       if (!confirm('ผูก ' + w.sel.join(', ') + ' กับงาน "' + cust + '" ?')) return;
       fbDoAct_(act, null, btn, { wos: w.sel.slice() }); return;
     }
+    if (act === 'slipOpen') { fbSlipOpen_(it.id); return; }   // [FBSLIP]
     if (act === 'woNone') { if (!confirm('งาน "' + cust + '" ไม่ต้องมีใบผลิต (WO) ?\n(เช่น งานซ่อม/งานที่ไม่ต้องผลิต · ระบบจะไม่ตามงานนี้อีก)')) return; fbDoAct_(act, null, btn); return; }
     if (act === 'cfRelease' && !confirm('ปล่อยคิว "' + ((it.data || {}).customer || it.title) + '" ?\nงานจะถูกลบออกจากปฏิทิน (ย้อนกลับไม่ได้)')) return;
     if (act === 'cfConfirm' && !confirm('คอนเฟิร์มคิว "' + ((it.data || {}).customer || it.title) + '" ?\n(ลูกค้าโอนมัดจำแล้ว)')) return;
@@ -449,8 +540,8 @@
     FB.gen++;
     if (FB.timer) clearInterval(FB.timer);
     window.removeEventListener('resize', fbKeepIn_);
-    ['fbIcon', 'fbPanel', 'fbHdrBtn'].forEach(id => { const el = $(id); if (el) el.remove(); });
-    Object.assign(FB, { user: '', items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false, wo: null });
+    ['fbIcon', 'fbPanel', 'fbHdrBtn', 'fbSlipM', 'fbSlipC'].forEach(id => { const el = $(id); if (el) el.remove(); });
+    Object.assign(FB, { user: '', items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false, wo: null, slip: null });
   }
   async function fbBoot() {
     if (!CURRENT_USER || ['manager', 'office', 'sales', 'tech', 'prod'].indexOf(CURRENT_USER.role) < 0) { if (FB.user) fbTeardown(); return; }
