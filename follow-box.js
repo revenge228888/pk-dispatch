@@ -100,7 +100,7 @@
 
   // ── สถานะ ──
   // gen = รุ่นของ session (ออกจากระบบ/เปลี่ยนคน → +1 · คำตอบที่มาถึงทีหลังจาก session เก่าทิ้งหมด) · draft = ข้อความที่พิมพ์ค้าง แยกตามห้อง · shown = ห้องที่วาดอยู่
-  const FB = { user: '', gen: 0, items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false, wo: null, slip: null };   // wo = ตัวเลือกใบผลิตของเรื่อง woMissing ที่เปิดอยู่
+  const FB = { user: '', gen: 0, items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false, wo: null, slip: null, acting: null, hold: '' };   // acting = {id,act} กำลังบันทึก (วาดใหม่กี่รอบปุ่มก็ยังล็อก) · hold = เรื่องที่กำลังเลือกวันนัดโอน · wo = ตัวเลือกใบผลิตของเรื่อง woMissing ที่เปิดอยู่
   const live = (g, u) => FB.gen === g && !!CURRENT_USER && CURRENT_USER.username === u;
   const K = s => 'pk_fb_' + s + '_' + (CURRENT_USER && CURRENT_USER.username || '');
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } };
@@ -213,6 +213,9 @@
     // [FBFIX ข้อ 9] เก็บข้อความที่พิมพ์ค้างไว้กับ "ห้องที่วาดอยู่" ก่อนวาดใหม่ → เปลี่ยนห้องแล้วร่างไม่ตามไป · กลับมาห้องเดิมร่างยังอยู่
     const ta0 = $('fbTxt'), focused = ta0 && document.activeElement === ta0 && FB.shown === FB.cur;
     if (ta0 && FB.shown) FB.draft[FB.shown] = ta0.value;
+    // [FBFIX2] วาดใหม่ห้องเดิม (รอบดึง 60 วิ): จำช่องค้น WO ที่พิมพ์อยู่ + ตำแหน่งที่เลื่อนอ่าน
+    const same = !!FB.cur && FB.shown === FB.cur, q0 = same && document.activeElement && document.activeElement.id === 'fbWoQ' ? [document.activeElement.selectionStart, document.activeElement.selectionEnd] : null;
+    const b0 = same ? p.querySelector('.fbBody') : null, top0 = b0 && b0.scrollHeight - b0.scrollTop - b0.clientHeight > 40 ? b0.scrollTop : -1;
     const stale = fbTickStale_(FB.tick, Date.now()) && FB.loaded;
     const fd = FB.folder ? (FB_FOLDERS.filter(x => x.key === FB.folder)[0] || { icon: '📁', label: FB.folder }) : null;   // [FBFOLDER] หัวบอกโฟลเดอร์ที่อยู่
     const head = '<div class="fbH">' + (FB.cur || FB.folder ? '<button type="button" data-fb="back" aria-label="กลับ">‹</button>' : '') + '<span>' + (fd && !FB.cur ? esc(fd.icon + ' ' + fd.label) : '💬 กล่องตามงาน') + '</span><span class="sp"></span>'
@@ -220,10 +223,14 @@
       + (stale ? '<div class="fbWarn">⚠ ตัวตรวจขัดข้อง — ' + esc(fbTickText_(FB.tick, Date.now())) + ' · รายการอาจไม่ครบ'
         + (CURRENT_USER.role === 'manager' ? ' <button type="button" data-fb="ticknow" style="min-height:28px;padding:2px 8px;margin-left:4px">🔄 ตรวจตอนนี้</button>' : '') + '</div>' : '');
     p.innerHTML = head + (FB.cur ? fbThreadHtml_() : FB.folder ? fbListHtml_() : fbFolderHtml_());
-    if (FB.cur) { const b = p.querySelector('.fbBody'); if (b) b.scrollTop = b.scrollHeight; }
+    if (FB.cur) { const b = p.querySelector('.fbBody'); if (b) b.scrollTop = top0 >= 0 ? top0 : b.scrollHeight; }
     FB.shown = FB.cur || null;
     const ta1 = $('fbTxt'); if (ta1 && FB.draft[FB.cur]) ta1.value = FB.draft[FB.cur];
     if (ta1 && focused) ta1.focus();
+    const q1 = q0 && $('fbWoQ'); if (q1) { q1.focus({ preventScroll: true }); try { q1.setSelectionRange(q0[0], q0[1]); } catch (e) {} }
+    if (FB.acting && FB.acting.id === FB.cur) {   // กำลังบันทึก → ปุ่มล็อกต่อ
+      p.querySelectorAll('.fbA button').forEach(b => { b.disabled = true; if (b.dataset.fba === FB.acting.act || b.dataset.fb === FB.acting.act) b.textContent = 'กำลังบันทึก…'; });
+    }
   }
   // [FBFOLDER] หน้าแรก = รายการโฟลเดอร์ (ตามหมวด) · แตะ = เข้าไปดูเรื่องในหมวดนั้น
   function fbFolderHtml_() {
@@ -277,6 +284,9 @@
       h += '<div class="fbA"><button type="button" class="p" data-fba="slipOpen">📎 เปิดหน้าแนบสลิป (' + (((it.data || {}).list || []).length) + ' ยอด)</button></div>';
     } else if (it && it.kind === 'prod' && fbCanAct_(it, CURRENT_USER)) {   // [FBPROD]
       h += '<div class="fbA"><button type="button" class="p" data-fba="prodDone">✅ ทำแล้ว</button></div>';
+    } else if (it && FB.hold === it.id && fbCanAct_(it, CURRENT_USER)) {
+      const now = Date.now(), d0 = fbYmd_(now), d1 = fbYmd_(now + 86400000);
+      h += '<div class="fbA"><span style="align-self:center">ลูกค้านัดโอนวันไหน?</span><button type="button" class="p" data-fbr="' + d0 + '">วันนี้ (' + d0.slice(8) + ')</button><button type="button" class="p" data-fbr="' + d1 + '">พรุ่งนี้ (' + d1.slice(8) + ')</button><button type="button" data-fb="redraw">ยกเลิก</button></div>';
     } else if (it && fbCanAct_(it, CURRENT_USER)) {
       h += '<div class="fbA"><button type="button" class="p" data-fba="cfConfirm">✅ คอนเฟิร์มคิว</button><button type="button" data-fba="hold">⏳ ล็อกไว้ก่อน</button><button type="button" class="d" data-fba="cfRelease">🗑 ปล่อยคิว</button></div>';
     }
@@ -305,6 +315,7 @@
     else {
       if ((w.row.wos || []).length) h += '<div style="font-size:12.5px;color:#9a4b00;margin-bottom:4px">งานนี้ผูก ' + esc(w.row.wos.join(', ')) + ' อยู่แล้ว — กล่องจะปิดเรื่องเองในรอบตรวจถัดไป</div>';
       else if (w.level) h += '<div style="font-size:12.5px;color:#1a7f37;margin-bottom:4px">ระบบติ๊กใบที่น่าจะใช่ให้แล้ว — ตรวจก่อนกดผูก</div>';
+      h += '<button type="button" data-fb="woReload" style="min-height:28px;padding:2px 8px;font-size:12px;margin-bottom:4px">↻ โหลดใบผลิตใหม่</button>';
       h += '<input id="fbWoQ" placeholder="ค้นชื่อลูกค้า หรือเลข WO" value="' + esc(w.q) + '" style="width:100%;box-sizing:border-box;font:inherit;padding:6px 8px;border:1px solid #d8d3c8;border-radius:8px;margin-bottom:4px" aria-label="ค้นใบผลิต">'
         + '<div id="fbWoL">' + fbWoListHtml_() + '</div>';
     }
@@ -372,14 +383,15 @@
         + '<small>' + esc(fbSlipWhen_(s)) + (s.task ? ' · ขอสลิปแล้ว' : '') + '</small>' + (x.msg ? '<small style="color:' + (x.ok ? '#1a7f37' : '#9a4b00') + '">' + esc(x.msg) + '</small>' : '') + '</div>'
         + (x.ok || x.busy || x.taken ? '' : '<button type="button" data-fsa="' + esc(s.id) + '">📎 แนบรูป</button>') + '</div>';
     });
-    return h + '<input type="file" accept="image/*" id="fbSlipF" style="display:none"></div>';
+    return h + '</div>';
   }
-  function fbSlipDraw_() { const m = $('fbSlipM'); if (m && FB.slip) m.innerHTML = fbSlipHtml_(FB.slip.fid); }
+  // [FBFIX2] ช่องเลือกไฟล์อยู่นอก #fbSlipW: ยอดแรกบันทึกเสร็จแล้ววาดใหม่ ระหว่างเปิดหน้าต่างเลือกไฟล์ของยอดถัดไป รูปที่เลือกต้องไม่หาย
+  function fbSlipDraw_() { const w = $('fbSlipW'); if (w && FB.slip) w.innerHTML = fbSlipHtml_(FB.slip.fid); }
   function fbSlipOpen_(fid) {
     FB.slip = { fid: fid, st: {}, pick: '' };
     let m = $('fbSlipM');
     if (!m) {
-      m = document.createElement('div'); m.className = 'fbOv'; m.id = 'fbSlipM'; document.body.appendChild(m);
+      m = document.createElement('div'); m.className = 'fbOv'; m.id = 'fbSlipM'; m.innerHTML = '<div id="fbSlipW" style="display:contents"></div><input type="file" accept="image/*" id="fbSlipF" style="display:none">'; document.body.appendChild(m);
       m.addEventListener('click', e => {
         if (e.target === m) return fbSlipClose_();
         const t = e.target.closest('[data-fs],[data-fsa]'); if (!t) return;
@@ -407,7 +419,11 @@
     const body = { action: 'pk_followAct', followId: S.fid, act: 'slipAttach', slipId: sid, img: img, requestId: rid() };
     let r; try { r = await call(body); } catch (e) { r = null; }
     if (!r) { try { r = await call(body); } catch (e) { r = { ok: false, error: 'เชื่อมต่อไม่ได้' }; } }   // เน็ตหลุด → ลองซ้ำ requestId เดิม (server ไม่บันทึกซ้ำ)
-    if (!live(g, u) || FB.slip !== S) return;
+    if (!live(g, u)) return;
+    if (FB.slip !== S) {   // ปิดหน้าแนบไปก่อนบันทึกเสร็จ → ยังต้องบอกผล + ดึงกล่องใหม่
+      say(r && r.ok ? '📎 แนบสลิปแล้ว ฿' + fbSlipAmt_(s.amount) : '⚠ แนบสลิป ฿' + fbSlipAmt_(s.amount) + ' ไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?'));
+      await fbLoad_(true); if (live(g, u) && FB.cur === S.fid) fbThread_(S.fid, true); return;
+    }
     S.st[sid] = r && r.ok ? { s: s, ok: true, msg: '✅ แนบแล้ว' } : { s: s, taken: !!(r && r.taken), msg: r && r.taken ? '🔒 ยอดนี้มีคนแนบสลิปแล้ว' : '⚠ ไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?') + ' — กดแนบใหม่ได้' };
     if (r && r.ok) say('📎 แนบสลิปแล้ว');
     fbSlipDraw_();
@@ -422,13 +438,13 @@
       if (m) fbSend_(m);
       return;
     }
-    if (t.dataset.fbo) { fbThread_(t.dataset.fbo); return; }
+    if (t.dataset.fbo) { FB.wo = null; FB.hold = ''; fbThread_(t.dataset.fbo); return; }   // [FBFIX2] เปิดเรื่อง = หาใบผลิตใหม่เสมอ (ใบที่เพิ่งสร้างต้องเจอ)
     if (t.dataset.fba) { fbAct_(t.dataset.fba, t); return; }
     if (t.dataset.fbr) { fbHoldGo_(t.dataset.fbr); return; }
     const a = t.dataset.fb;
     if (a === 'close') fbClose_();
     else if (a === 'back') { if (FB.cur) FB.cur = ''; else FB.folder = ''; fbRender_(); }   // [FBFOLDER] เรื่อง → โฟลเดอร์ → หน้าแรก
-    else if (a === 'redraw') fbRender_();
+    else if (a === 'redraw') { FB.hold = ''; fbRender_(); }
     else if (a === 'hide') { ls(K('hidden'), '1'); fbClose_(); fbIcon_(); fbBadge_(); say('ซ่อนกล่องแล้ว — เปิดได้จากปุ่ม 💬 บนหัวแอป'); }
     else if (a === 'ask') { const mine = FB.items.filter(x => x.refKey === 'chat:' + CURRENT_USER.username)[0]; fbThread_(mine ? mine.id : '__new_chat__'); }
     else if (a === 'send') fbSend_();
@@ -475,11 +491,13 @@
   }
   async function fbSnooze_(btn) {
     const g = FB.gen, u = FB.user;
-    btn.disabled = true; btn.textContent = 'กำลังบันทึก…';
-    const r = await call({ action: 'pk_followSnooze', followId: FB.cur, requestId: rid() }).catch(e => ({ ok: false, error: e.message }));
+    if (FB.acting) return;
+    FB.acting = { id: FB.cur, act: 'snooze' }; fbRender_();
+    const id = FB.cur, r = await call({ action: 'pk_followSnooze', followId: id, requestId: rid() }).catch(e => ({ ok: false, error: e.message }));
     if (!live(g, u)) return;
-    if (r && r.ok) { say('จะเตือนอีกครั้งใน 1 ชั่วโมง'); FB.cur = ''; await fbLoad_(true); if (live(g, u)) fbRender_(); }
-    else { btn.disabled = false; btn.textContent = '⏰ เตือนอีกครั้งใน 1 ชม.'; say('เลื่อนไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?')); }
+    FB.acting = null;
+    if (r && r.ok) { say('จะเตือนอีกครั้งใน 1 ชั่วโมง'); if (FB.cur === id) FB.cur = ''; await fbLoad_(true); if (live(g, u)) fbRender_(); }
+    else { fbRender_(); say('เลื่อนไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?')); }
   }
   // [FBDIAG] ผู้จัดการกด "ตรวจตอนนี้" → GAS ตรวจทันที + บอกผลจริง (ตัวตั้งเวลามีกี่ตัว · สำเร็จ/สาเหตุที่พัง)
   async function fbTickNow_(btn) {
@@ -496,9 +514,7 @@
   async function fbAct_(act, btn) {
     const it = FB.items.filter(x => x.id === FB.cur)[0]; if (!it) return;
     if (act === 'hold') {
-      const box = btn.parentNode, now = Date.now(), d0 = fbYmd_(now), d1 = fbYmd_(now + 86400000);
-      box.innerHTML = '<span style="align-self:center">ลูกค้านัดโอนวันไหน?</span><button type="button" class="p" data-fbr="' + d0 + '">วันนี้ (' + d0.slice(8) + ')</button><button type="button" class="p" data-fbr="' + d1 + '">พรุ่งนี้ (' + d1.slice(8) + ')</button><button type="button" data-fb="redraw">ยกเลิก</button>';
-      return;
+      FB.hold = it.id; fbRender_(); return;
     }
     const cust = (it.data || {}).customer || it.title;
     if (act === 'woLink') {   // [FBWO]
@@ -516,19 +532,20 @@
   function fbHoldGo_(date) { fbDoAct_('cfHold', date, null); }
   async function fbDoAct_(act, date, btn, extra) {
     const g = FB.gen, u = FB.user;
-    const box = document.querySelector('#fbPanel .fbA'); if (box) box.querySelectorAll('button').forEach(b => { b.disabled = true; });
-    if (btn) btn.textContent = 'กำลังบันทึก…';
+    if (FB.acting) return;
+    FB.acting = { id: FB.cur, act: act }; fbRender_();
     const body = { action: 'pk_followAct', followId: FB.cur, act: act, requestId: rid() };
     if (date) body.date = date;
     if (extra) Object.assign(body, extra);
     let r; try { r = await call(body); } catch (e) { r = null; }
     if (!r) { try { r = await call(body); } catch (e) { r = { ok: false, error: 'เชื่อมต่อไม่ได้' }; } }   // เน็ตหลุด → ลองซ้ำด้วย requestId เดิม (server ไม่ทำซ้ำ)
     if (!live(g, u)) return;
+    if (r && r.ok) FB.hold = '';
     if (r && r.ok) {
       say(act === 'cfConfirm' ? '✅ คอนเฟิร์มคิวแล้ว' : act === 'cfRelease' ? '🗑 ปล่อยคิวแล้ว' : act === 'woLink' ? '🔗 ผูกใบผลิตแล้ว' : act === 'woNone' ? '🚫 บันทึกว่าไม่ต้องมี WO แล้ว' : act === 'prodDone' ? (r.still ? '⚠ ' + (r.hint || 'ระบบยังเห็นว่างานไม่เสร็จ') : '✅ ทำแล้ว ปิดเรื่องให้แล้ว') : '⏳ ล็อกไว้ก่อนแล้ว');
       if (act === 'woLink' || act === 'woNone') FB.wo = null;
-      const id = body.followId; await fbLoad_(true); if (live(g, u) && FB.cur === id) fbThread_(id, true);
-    } else { say('ไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?')); await fbLoad_(true); if (live(g, u)) fbRender_(); }
+      const id = body.followId; await fbLoad_(true); if (!live(g, u)) return; FB.acting = null; if (FB.cur === id) fbThread_(id, true);   // ปลดล็อกปุ่มหลังได้รายการใหม่แล้ว
+    } else { say('ไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?')); await fbLoad_(true); if (live(g, u)) { FB.acting = null; fbRender_(); } }
   }
 
   // ── โหลด / ดึงใหม่ ──
@@ -547,7 +564,7 @@
     if (FB.timer) clearInterval(FB.timer);
     window.removeEventListener('resize', fbKeepIn_);
     ['fbIcon', 'fbPanel', 'fbHdrBtn', 'fbSlipM', 'fbSlipC'].forEach(id => { const el = $(id); if (el) el.remove(); });
-    Object.assign(FB, { user: '', items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false, wo: null, slip: null });
+    Object.assign(FB, { user: '', items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false, wo: null, slip: null, acting: null, hold: '' });
   }
   async function fbBoot() {
     if (!CURRENT_USER || ['manager', 'office', 'sales', 'tech', 'prod'].indexOf(CURRENT_USER.role) < 0) { if (FB.user) fbTeardown(); return; }
