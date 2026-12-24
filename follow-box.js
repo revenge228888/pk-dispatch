@@ -36,6 +36,15 @@
     if (h < 7 || h > 22) return false;
     return !(Number(tick.at) > 0) || Number(now) - Number(tick.at) > 90 * 60000;
   }
+  // [FBDIAG] ข้อความในป้ายขัดข้อง: เวลาตรวจล่าสุด (วันอื่น = ใส่วันที่) + สาเหตุ (ถ้ารอบล่าสุดพัง)
+  function fbTickText_(tick, now) {
+    const t = tick || {}, at = Number(t.at) || 0, p = n => String(n).padStart(2, '0');
+    if (!(at > 0)) return /ยังไม่เคยตรวจ/.test(t.err || '') ? String(t.err) : 'ยังไม่เคยตรวจ';
+    const d = new Date(at + TH);
+    let s = 'ตรวจล่าสุด ' + (fbYmd_(at) === fbYmd_(now) ? '' : d.getUTCDate() + '/' + (d.getUTCMonth() + 1) + ' ') + p(d.getUTCHours()) + ':' + p(d.getUTCMinutes());
+    if (t.ok === false) s += ' · สาเหตุ: ' + (t.err || 'ไม่ทราบ');
+    return s;
+  }
   // ข้อความยังไม่อ่าน (เก็บที่อ่านล่าสุดในเครื่อง)
   function fbUnread_(it, readMap, me) {
     const d = it.data || {};
@@ -49,7 +58,7 @@
   function fbReadMark_(msgs, prev) {
     return (msgs || []).reduce((mx, m) => Math.max(mx, Number(m && m.at) || 0), Number(prev) || 0);
   }
-  if (typeof window !== 'undefined') window.__FB = { fbSort_, fbClampPos_, fbShouldAutoOpen_, fbTickStale_, fbUnread_, fbCanAct_, fbYmd_, fbReadMark_ };
+  if (typeof window !== 'undefined') window.__FB = { fbSort_, fbClampPos_, fbShouldAutoOpen_, fbTickStale_, fbUnread_, fbCanAct_, fbYmd_, fbReadMark_, fbTickText_ };
   if (typeof document === 'undefined') return;
 
   // ── สถานะ ──
@@ -156,7 +165,8 @@
     const stale = fbTickStale_(FB.tick, Date.now()) && FB.loaded;
     const head = '<div class="fbH">' + (FB.cur ? '<button type="button" data-fb="back" aria-label="กลับ">‹</button>' : '') + '<span>💬 กล่องตามงาน</span><span class="sp"></span>'
       + '<button type="button" data-fb="hide" title="ซ่อนไอคอน (เปิดได้จากปุ่ม 💬 บนหัว)">ซ่อนกล่อง</button><button type="button" data-fb="close" aria-label="ปิด">✕</button></div>'
-      + (stale ? '<div class="fbWarn">⚠ ตัวตรวจขัดข้อง/ยังไม่ได้ตรวจล่าสุด — รายการอาจไม่ครบ</div>' : '');
+      + (stale ? '<div class="fbWarn">⚠ ตัวตรวจขัดข้อง — ' + esc(fbTickText_(FB.tick, Date.now())) + ' · รายการอาจไม่ครบ'
+        + (CURRENT_USER.role === 'manager' ? ' <button type="button" data-fb="ticknow" style="min-height:28px;padding:2px 8px;margin-left:4px">🔄 ตรวจตอนนี้</button>' : '') + '</div>' : '');
     p.innerHTML = head + (FB.cur ? fbThreadHtml_() : fbListHtml_());
     if (FB.cur) { const b = p.querySelector('.fbBody'); if (b) b.scrollTop = b.scrollHeight; }
     FB.shown = FB.cur || null;
@@ -219,6 +229,7 @@
     else if (a === 'ask') { const mine = FB.items.filter(x => x.refKey === 'chat:' + CURRENT_USER.username)[0]; fbThread_(mine ? mine.id : '__new_chat__'); }
     else if (a === 'send') fbSend_();
     else if (a === 'snooze') fbSnooze_(t);
+    else if (a === 'ticknow') fbTickNow_(t);
   }
   // fresh = เพิ่งเขียนเอง → ขอ worker อ่านชีตใหม่ ไม่ใช้ของที่จำไว้ 15 วิ
   async function fbThread_(id, fresh) {
@@ -260,6 +271,18 @@
     if (!live(g, u)) return;
     if (r && r.ok) { say('จะเตือนอีกครั้งใน 1 ชั่วโมง'); FB.cur = ''; await fbLoad_(true); if (live(g, u)) fbRender_(); }
     else { btn.disabled = false; btn.textContent = '⏰ เตือนอีกครั้งใน 1 ชม.'; say('เลื่อนไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?')); }
+  }
+  // [FBDIAG] ผู้จัดการกด "ตรวจตอนนี้" → GAS ตรวจทันที + บอกผลจริง (ตัวตั้งเวลามีกี่ตัว · สำเร็จ/สาเหตุที่พัง)
+  async function fbTickNow_(btn) {
+    const g = FB.gen, u = FB.user;
+    btn.disabled = true; btn.textContent = 'กำลังตรวจ…';
+    const r = await call({ action: 'pk_followEnsure', run: true }).catch(e => ({ ok: false, error: e.message }));
+    if (!live(g, u)) return;
+    const tk = (r && r.tick) || {};
+    if (r && r.ok && tk.ok) say('✅ ตรวจแล้ว ปกติ' + (r.installed ? ' (เพิ่งติดตั้งตัวตั้งเวลาใหม่)' : ' · ตัวตั้งเวลา ' + r.triggers + ' ตัว'));
+    else say('❌ ตรวจไม่สำเร็จ: ' + ((r && r.ok) ? (tk.error || 'ไม่ทราบสาเหตุ') : ((r && r.error) || 'เน็ต?')) + (r && r.ok ? ' · ตัวตั้งเวลา ' + r.triggers + ' ตัว' : ''));
+    console.log('[fb] ticknow', JSON.stringify(r));
+    await fbLoad_(true); if (live(g, u)) fbRender_();
   }
   async function fbAct_(act, btn) {
     const it = FB.items.filter(x => x.id === FB.cur)[0]; if (!it) return;
