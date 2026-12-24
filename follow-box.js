@@ -55,7 +55,7 @@
   function fbCanAct_(it, user) {
     if (!it || it.status !== 'open' || !user) return false;
     if (it.kind === 'woMissing' || it.kind === 'slipNoImg') return user.role === 'manager' || user.role === 'office';   // [FBWO] ผูก WO · [FBSLIP] แนบสลิป = ออฟฟิศ/ผู้จัดการ (= server)
-    if (it.kind === 'prod') return user.role === 'prod' && !!(it.data || {}).dept && it.data.dept === fbDept_(user.team);   // [FBPROD] "ทำแล้ว" = ฝ่ายผลิตแผนกนั้นเท่านั้น (= server)
+    if (it.kind === 'prod') return user.role === 'prod' && !!fbDept_(user.team) && String((it.data || {}).dept || '').split(',').indexOf(fbDept_(user.team)) >= 0;   // [FBPROD] "ทำแล้ว" = ฝ่ายผลิตแผนกนั้นเท่านั้น (= server)
     if (it.kind !== 'cfLock') return false;
     return user.role === 'manager' || user.role === 'office' || (!!it.owner && it.owner === user.username);
   }
@@ -525,7 +525,7 @@
     if (!r) { try { r = await call(body); } catch (e) { r = { ok: false, error: 'เชื่อมต่อไม่ได้' }; } }   // เน็ตหลุด → ลองซ้ำด้วย requestId เดิม (server ไม่ทำซ้ำ)
     if (!live(g, u)) return;
     if (r && r.ok) {
-      say(act === 'cfConfirm' ? '✅ คอนเฟิร์มคิวแล้ว' : act === 'cfRelease' ? '🗑 ปล่อยคิวแล้ว' : act === 'woLink' ? '🔗 ผูกใบผลิตแล้ว' : act === 'woNone' ? '🚫 บันทึกว่าไม่ต้องมี WO แล้ว' : act === 'prodDone' ? (r.still ? '⚠ ระบบยังเห็นว่างานไม่เสร็จ — กด "เสร็จ" ที่การ์ดงานด้วย' : '✅ ทำแล้ว ปิดเรื่องให้แล้ว') : '⏳ ล็อกไว้ก่อนแล้ว');
+      say(act === 'cfConfirm' ? '✅ คอนเฟิร์มคิวแล้ว' : act === 'cfRelease' ? '🗑 ปล่อยคิวแล้ว' : act === 'woLink' ? '🔗 ผูกใบผลิตแล้ว' : act === 'woNone' ? '🚫 บันทึกว่าไม่ต้องมี WO แล้ว' : act === 'prodDone' ? (r.still ? '⚠ ' + (r.hint || 'ระบบยังเห็นว่างานไม่เสร็จ') : '✅ ทำแล้ว ปิดเรื่องให้แล้ว') : '⏳ ล็อกไว้ก่อนแล้ว');
       if (act === 'woLink' || act === 'woNone') FB.wo = null;
       const id = body.followId; await fbLoad_(true); if (live(g, u) && FB.cur === id) fbThread_(id, true);
     } else { say('ไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?')); await fbLoad_(true); if (live(g, u)) fbRender_(); }
