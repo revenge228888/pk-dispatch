@@ -2156,7 +2156,7 @@ function logout(){
 //  ENTER APP
 // ════════════════════════════════════════
 // ── [FOLLOWBOX 24 ธ.ค. 2026] 💬 กล่องตามงาน: โค้ดอยู่ gas/follow-box.js · โหลดหลังเปิดแอป ~3 วิ ตอนเครื่องว่าง · พัง = แอปปกติ · ?nofb=1 = ไม่โหลด (วัดความเร็ว) ──
-const FB_VER = '20261224g';
+const FB_VER = '20261224h';
 function fbLoad_(){
   try{
     if(!CURRENT_USER || ['manager','office','sales','tech','prod'].indexOf(CURRENT_USER.role) < 0) return;
@@ -12712,6 +12712,7 @@ function ptBatchDone(){
   ids.forEach(function(id){ var j=_ptJobs.find(function(x){return x.woId===id;}); if(j){ snap[id]={prodStatus:j.prodStatus,doneDate:j.doneDate}; j.prodStatus='ผลิตเสร็จแล้ว'; j.doneDate=d; } });
   _ptSel={}; ptSetView(_ptView);
   call({action:'pk_prodBatchSetTrack',woIds:ids,prodStatus:'ผลิตเสร็จแล้ว',doneDate:d}).then(function(r){
+    if(r&&r.followClosed){ try{ window.fbRefresh && window.fbRefresh(); }catch(e){} }   // 💬 [FBPROD] server ปิดเรื่องในกล่องแล้ว → ดึงกล่องใหม่ทันที
     if(r&&r.ok){
       var m='จบงานแล้ว '+(r.count||ids.length)+' งาน';
       if(r.equipIssuedCount) m+=' · 📦 หักอุปกรณ์ให้ '+r.equipIssuedCount+' ใบที่ยังไม่เคยหัก';
@@ -13227,7 +13228,7 @@ async function prdSaveTry_(body){
 }
 function prdSave_(body){
   _prdSavePending++; _prdSaveSeq++;
-  var run=_prdSaveChain.then(function(){ return prdSaveTry_(body); });
+  var run=_prdSaveChain.then(function(){ return prdSaveTry_(body); }).then(function(r){ if(r&&r.followClosed){ try{ window.fbRefresh && window.fbRefresh(); }catch(e){} } return r; });   // 💬 [FBPROD] server ปิดเรื่องในกล่องแล้ว → ดึงกล่องใหม่ทันที
   var done=function(){ _prdSavePending--; _prdSaveSeq++; };
   _prdSaveChain=run.then(done, done);
   return run;
@@ -20316,6 +20317,7 @@ async function pkpBatchApprove(){
   showLoad('กำลังอนุมัติ '+ids.length+' ใบ...');
   try{
     var r=await call({ action:'pk_prodBatchApprove', woIds:ids });
+    if(r&&r.followClosed){ try{ window.fbRefresh && window.fbRefresh(); }catch(e){} }   // 💬 [FBPROD] server ปิดเรื่องในกล่องแล้ว → ดึงกล่องใหม่ทันที
     if(!r.ok){ toast('❌ '+(r.error||'อนุมัติไม่สำเร็จ')); return; }
     var msg='✅ อนุมัติ '+r.approvedCount+' ใบ'+(r.skippedCount?(' · ข้าม '+r.skippedCount+' ใบ'):'');
     if(r.healed) msg+=' · ซ่อมการเชื่อมไฟล์ให้แล้ว';
@@ -21419,7 +21421,7 @@ async function pkpSave(){
     if(r.equip&&r.equip.error) _svMsg+=' · ❌ ปรับสต็อกไม่สำเร็จ ('+r.equip.error+') — กด 🧾 ตรวจตัดย้อนหลัง ในคลังอุปกรณ์';
     _svMsg+=pkpQApplyResult_(r.woId, r.qlink);
     toast(_svMsg);
-    if(r.qlink && r.qlink.linked && r.qlink.linked.length){ try{ window.fbRefresh && window.fbRefresh(); }catch(e){} }   // 💬 [FBWO] ผูกคิวแล้ว → กล่องตามงานดึงใหม่ทันที
+    if(r.followClosed || (r.qlink && r.qlink.linked && r.qlink.linked.length)){ try{ window.fbRefresh && window.fbRefresh(); }catch(e){} }   // 💬 [FBWO] ผูกคิวแล้ว → กล่องตามงานดึงใหม่ทันที
     if(pkpKind==='glass'){ pkpKindApply_(); pkpGlUploadPending_(); }   // [GLASS] ได้เลข WO แล้ว → ประทับ+อัปโหลดไฟล์ที่เลือกไว้
     try{localStorage.removeItem(PKP_DRAFT_KEY);}catch(e){}   // บันทึกสำเร็จ → ล้าง draft ค้าง
     pkpLoadList();
