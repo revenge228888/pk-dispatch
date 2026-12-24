@@ -58,12 +58,31 @@
   function fbReadMark_(msgs, prev) {
     return (msgs || []).reduce((mx, m) => Math.max(mx, Number(m && m.at) || 0), Number(prev) || 0);
   }
-  if (typeof window !== 'undefined') window.__FB = { fbSort_, fbClampPos_, fbShouldAutoOpen_, fbTickStale_, fbUnread_, fbCanAct_, fbYmd_, fbReadMark_, fbTickText_ };
+  // [FBFOLDER 24 ธ.ค. 2026 เจ้าของขอ] แยกหมวดแบบโฟลเดอร์ ตามชนิดเรื่อง (kind) · หมวดที่ยังไม่รู้จัก (ระยะ 2) ต่อท้ายเป็น 📁 ชื่อชนิด
+  const FB_FOLDERS = [
+    { key: 'cfLock', icon: '🔒', label: 'ล็อกคิว (รอ CF)' },
+    { key: 'woMissing', icon: '📋', label: 'คิวยังไม่ผูกใบผลิต (WO)' },
+    { key: 'slipNoImg', icon: '🧾', label: 'สลิปยังไม่แนบรูป' },
+    { key: 'prod', icon: '🏭', label: 'งานผลิต' },
+    { key: 'chat', icon: '💬', label: 'ห้องคุย' }];
+  function fbFolders_(items, readMap, me) {
+    const out = [], by = {};
+    (items || []).forEach(it => {
+      const k = String(it.kind || 'other');
+      let f = by[k];
+      if (!f) { const d = FB_FOLDERS.filter(x => x.key === k)[0] || { key: k, icon: '📁', label: k }; f = by[k] = { key: k, icon: d.icon, label: d.label, n: 0, open: 0, need: 0, unread: 0 }; out.push(f); }
+      f.n++;
+      if (it.status === 'open') { f.open++; if (it.kind !== 'chat' && it.needsMe) f.need++; if (fbUnread_(it, readMap, me)) f.unread++; }
+    });
+    const rank = k => { const i = FB_FOLDERS.map(x => x.key).indexOf(k); return i < 0 ? 99 : i; };
+    return out.sort((a, b) => rank(a.key) - rank(b.key));
+  }
+  if (typeof window !== 'undefined') window.__FB = { fbSort_, fbClampPos_, fbShouldAutoOpen_, fbTickStale_, fbUnread_, fbCanAct_, fbYmd_, fbReadMark_, fbTickText_, fbFolders_ };
   if (typeof document === 'undefined') return;
 
   // ── สถานะ ──
   // gen = รุ่นของ session (ออกจากระบบ/เปลี่ยนคน → +1 · คำตอบที่มาถึงทีหลังจาก session เก่าทิ้งหมด) · draft = ข้อความที่พิมพ์ค้าง แยกตามห้อง · shown = ห้องที่วาดอยู่
-  const FB = { user: '', gen: 0, items: [], counts: { need: 0 }, tick: null, cur: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false };
+  const FB = { user: '', gen: 0, items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false };
   const live = (g, u) => FB.gen === g && !!CURRENT_USER && CURRENT_USER.username === u;
   const K = s => 'pk_fb_' + s + '_' + (CURRENT_USER && CURRENT_USER.username || '');
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } };
@@ -100,6 +119,7 @@
       + '#fbPanel .fbDot{display:inline-block;width:8px;height:8px;border-radius:4px;background:#1f6feb;margin-left:6px}'
       + '#fbPanel .fbM{margin:6px 0;max-width:88%;padding:7px 10px;border-radius:12px;background:#f1efe9;white-space:pre-wrap;overflow-wrap:anywhere}#fbPanel .fbM.me{margin-left:auto;background:#dbeafe}#fbPanel .fbM.sys{max-width:100%;background:transparent;color:#5b6470;font-size:12.5px;text-align:center}#fbPanel .fbM.act{max-width:100%;background:#dcfce7;font-weight:600}#fbPanel .fbM small{display:block;font-size:11px;color:#5b6470;margin-top:2px}#fbPanel .fbM.pend{opacity:.6}#fbPanel .fbM.fail{border:1px solid #cf222e}'
       + '#fbPanel .fbA{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;border-top:1px solid #d8d3c8}#fbPanel .fbIn{display:flex;gap:6px;padding:8px 10px;border-top:1px solid #d8d3c8}#fbPanel .fbIn textarea{flex:1;min-height:38px;max-height:110px;resize:vertical;font:inherit;padding:7px;border:1px solid #d8d3c8;border-radius:8px;background:#ffffff;color:inherit}'
+      + '#fbPanel .fbFd{display:flex;align-items:center;gap:10px}#fbPanel .fbFi{font-size:22px}#fbPanel .fbFt{flex:1;min-width:0}#fbPanel .fbFn{background:#e5484d;color:#fff;border-radius:10px;padding:2px 8px;font-size:12px;font-weight:700;white-space:nowrap}#fbPanel .fbFc{color:#5b6470;font-size:13px}'
       + '#fbPanel .fbWarn{background:#fff4e5;color:#9a4b00;padding:6px 10px;font-size:12.5px}'
       + '#fbHdrBtn{display:none}'
       + '@media(max-width:600px){#fbPanel{right:0;left:0;bottom:0;top:0;width:100%;height:100%;border-radius:0}}';
@@ -163,18 +183,33 @@
     const ta0 = $('fbTxt'), focused = ta0 && document.activeElement === ta0 && FB.shown === FB.cur;
     if (ta0 && FB.shown) FB.draft[FB.shown] = ta0.value;
     const stale = fbTickStale_(FB.tick, Date.now()) && FB.loaded;
-    const head = '<div class="fbH">' + (FB.cur ? '<button type="button" data-fb="back" aria-label="กลับ">‹</button>' : '') + '<span>💬 กล่องตามงาน</span><span class="sp"></span>'
+    const fd = FB.folder ? (FB_FOLDERS.filter(x => x.key === FB.folder)[0] || { icon: '📁', label: FB.folder }) : null;   // [FBFOLDER] หัวบอกโฟลเดอร์ที่อยู่
+    const head = '<div class="fbH">' + (FB.cur || FB.folder ? '<button type="button" data-fb="back" aria-label="กลับ">‹</button>' : '') + '<span>' + (fd && !FB.cur ? esc(fd.icon + ' ' + fd.label) : '💬 กล่องตามงาน') + '</span><span class="sp"></span>'
       + '<button type="button" data-fb="hide" title="ซ่อนไอคอน (เปิดได้จากปุ่ม 💬 บนหัว)">ซ่อนกล่อง</button><button type="button" data-fb="close" aria-label="ปิด">✕</button></div>'
       + (stale ? '<div class="fbWarn">⚠ ตัวตรวจขัดข้อง — ' + esc(fbTickText_(FB.tick, Date.now())) + ' · รายการอาจไม่ครบ'
         + (CURRENT_USER.role === 'manager' ? ' <button type="button" data-fb="ticknow" style="min-height:28px;padding:2px 8px;margin-left:4px">🔄 ตรวจตอนนี้</button>' : '') + '</div>' : '');
-    p.innerHTML = head + (FB.cur ? fbThreadHtml_() : fbListHtml_());
+    p.innerHTML = head + (FB.cur ? fbThreadHtml_() : FB.folder ? fbListHtml_() : fbFolderHtml_());
     if (FB.cur) { const b = p.querySelector('.fbBody'); if (b) b.scrollTop = b.scrollHeight; }
     FB.shown = FB.cur || null;
     const ta1 = $('fbTxt'); if (ta1 && FB.draft[FB.cur]) ta1.value = FB.draft[FB.cur];
     if (ta1 && focused) ta1.focus();
   }
+  // [FBFOLDER] หน้าแรก = รายการโฟลเดอร์ (ตามหมวด) · แตะ = เข้าไปดูเรื่องในหมวดนั้น
+  function fbFolderHtml_() {
+    const fs = fbFolders_(FB.items, readMap(), CURRENT_USER.username);
+    let h = '<div class="fbBody">';
+    if (!FB.loaded) h += '<p class="fbG">กำลังโหลด…</p>';
+    else if (!fs.length) h += '<p style="color:#5b6470;text-align:center;margin-top:30px">ไม่มีเรื่องที่ต้องตาม 🎉</p>';
+    fs.forEach(f => {
+      const sub = f.key === 'chat' ? (f.open + ' ห้อง' + (f.unread ? ' · ยังไม่อ่าน ' + f.unread : '')) : ('เปิดอยู่ ' + f.open + ' เรื่อง' + (f.n > f.open ? ' · ปิดแล้ว ' + (f.n - f.open) : ''));
+      h += '<button type="button" class="fbIt fbFd' + (f.need ? ' need' : '') + '" data-fbf="' + esc(f.key) + '"><span class="fbFi">' + f.icon + '</span><span class="fbFt"><b>' + esc(f.label) + '</b>' + (f.unread ? '<span class="fbDot" aria-label="ยังไม่อ่าน"></span>' : '') + '<small>' + esc(sub) + '</small></span>'
+        + (f.need ? '<span class="fbFn">ต้องจัดการ ' + f.need + '</span>' : '<span class="fbFc">' + f.n + '</span>') + '<span class="fbFc">›</span></button>';
+    });
+    h += '</div><div class="fbA"><button type="button" class="p" data-fb="ask">💬 ถามผู้จัดการ/ออฟฟิศ</button></div>';
+    return h;
+  }
   function fbListHtml_() {
-    const rm = readMap(), me = CURRENT_USER.username, its = fbSort_(FB.items);
+    const rm = readMap(), me = CURRENT_USER.username, its = fbSort_(FB.items.filter(x => String(x.kind || 'other') === FB.folder));
     const G = ['ต้องจัดการ', 'พักไว้ / เลื่อนเตือนอยู่', 'ห้องคุย', 'ปิดแล้ว (7 วันล่าสุด)'];
     let h = '<div class="fbBody">', g = -1;
     if (!FB.loaded) h += '<p class="fbG">กำลังโหลด…</p>';
@@ -192,7 +227,7 @@
   }
   function fbThreadHtml_() {
     const it = FB.items.filter(x => x.id === FB.cur)[0];
-    if (!it && FB.cur !== '__new_chat__') { FB.cur = ''; return fbListHtml_(); }
+    if (!it && FB.cur !== '__new_chat__') { FB.cur = ''; return FB.folder ? fbListHtml_() : fbFolderHtml_(); }
     const me = CURRENT_USER.username, msgs = (FB.msgs[FB.cur] || []).concat(FB.pend[FB.cur] || []);
     let h = '<div class="fbBody"><div style="font-weight:700">' + esc(it ? it.title : 'ถามผู้จัดการ/ออฟฟิศ') + '</div>' + (it && it.detail ? '<div style="color:#5b6470;font-size:13px">' + esc(it.detail) + '</div>' : '');
     if (FB.cur !== '__new_chat__' && !FB.msgs[FB.cur]) h += '<p class="fbG">กำลังโหลดข้อความ…</p>';
@@ -212,7 +247,8 @@
 
   // ── กด ──
   async function fbClick_(e) {
-    const t = e.target.closest('[data-fb],[data-fbo],[data-fba],[data-fbr],[data-fbretry]'); if (!t) return;
+    const t = e.target.closest('[data-fb],[data-fbo],[data-fba],[data-fbr],[data-fbretry],[data-fbf]'); if (!t) return;
+    if (t.dataset.fbf) { FB.folder = t.dataset.fbf; FB.cur = ''; fbRender_(); return; }
     if (t.dataset.fbretry) {   // [FBFIX ข้อ 7] ส่งใหม่ "ข้อความที่กด" (ของเดิมผูกทุกอันเข้ากับข้อความล่าสุด)
       const m = (FB.pend[FB.cur] || []).filter(x => x.rq === t.dataset.fbretry && x.fail)[0];
       if (m) fbSend_(m);
@@ -223,7 +259,7 @@
     if (t.dataset.fbr) { fbHoldGo_(t.dataset.fbr); return; }
     const a = t.dataset.fb;
     if (a === 'close') fbClose_();
-    else if (a === 'back') { FB.cur = ''; fbRender_(); }
+    else if (a === 'back') { if (FB.cur) FB.cur = ''; else FB.folder = ''; fbRender_(); }   // [FBFOLDER] เรื่อง → โฟลเดอร์ → หน้าแรก
     else if (a === 'redraw') fbRender_();
     else if (a === 'hide') { ls(K('hidden'), '1'); fbClose_(); fbIcon_(); fbBadge_(); say('ซ่อนกล่องแล้ว — เปิดได้จากปุ่ม 💬 บนหัวแอป'); }
     else if (a === 'ask') { const mine = FB.items.filter(x => x.refKey === 'chat:' + CURRENT_USER.username)[0]; fbThread_(mine ? mine.id : '__new_chat__'); }
@@ -234,6 +270,8 @@
   // fresh = เพิ่งเขียนเอง → ขอ worker อ่านชีตใหม่ ไม่ใช้ของที่จำไว้ 15 วิ
   async function fbThread_(id, fresh) {
     const g = FB.gen, u = FB.user;
+    const it0 = FB.items.filter(x => x.id === id)[0];
+    FB.folder = id === '__new_chat__' ? 'chat' : (it0 ? String(it0.kind || 'other') : FB.folder);   // [FBFOLDER] ย้อนกลับ = โฟลเดอร์ของเรื่องนี้
     FB.cur = id; fbRender_();
     if (id === '__new_chat__') return;
     const r = await fbRead_('/follow-msgs', 'pk_followMsgs', fresh ? { followId: id, fresh: true } : { followId: id });
@@ -327,7 +365,7 @@
     if (FB.timer) clearInterval(FB.timer);
     window.removeEventListener('resize', fbKeepIn_);
     ['fbIcon', 'fbPanel', 'fbHdrBtn'].forEach(id => { const el = $(id); if (el) el.remove(); });
-    Object.assign(FB, { user: '', items: [], counts: { need: 0 }, tick: null, cur: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false });
+    Object.assign(FB, { user: '', items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false });
   }
   async function fbBoot() {
     if (!CURRENT_USER || ['manager', 'office', 'sales', 'tech', 'prod'].indexOf(CURRENT_USER.role) < 0) { if (FB.user) fbTeardown(); return; }
