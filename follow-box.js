@@ -392,4 +392,10 @@
   }
   window.fbBoot = fbBoot;
   window.fbTeardown = fbTeardown;
+  // [FBCFSYNC] แอปยืนยัน/ลบคิวที่อื่นแล้ว → ดึงรายการใหม่ (ข้ามแคช worker) · ยังไม่เปิดกล่อง/ไม่ได้ล็อกอิน = ไม่ทำอะไร
+  window.fbRefresh = function () {
+    if (!FB.user || !CURRENT_USER || CURRENT_USER.username !== FB.user) return;
+    const g = FB.gen, u = FB.user;
+    fbLoad_(true).then(() => { if (live(g, u) && FB.open) fbRender_(); }).catch(() => {});
+  };
 })();
