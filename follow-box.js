@@ -50,9 +50,12 @@
     const d = it.data || {};
     return Number(d.lastMsgAt || 0) > Number((readMap || {})[it.id] || 0) && d.lastMsgBy !== me;
   }
+  // แผนกฝ่ายผลิต = pkProdDeptOf_ / prdDeptOfTeam_
+  function fbDept_(team) { const t = String(team || ''); return /กระจก|glass/i.test(t) ? 'glass' : (/ผ้า|มุ้ง|mesh/i.test(t) ? 'mesh' : (/ราง|rail/i.test(t) ? 'rail' : '')); }
   function fbCanAct_(it, user) {
     if (!it || it.status !== 'open' || !user) return false;
     if (it.kind === 'woMissing' || it.kind === 'slipNoImg') return user.role === 'manager' || user.role === 'office';   // [FBWO] ผูก WO · [FBSLIP] แนบสลิป = ออฟฟิศ/ผู้จัดการ (= server)
+    if (it.kind === 'prod') return user.role === 'prod' && !!(it.data || {}).dept && it.data.dept === fbDept_(user.team);   // [FBPROD] "ทำแล้ว" = ฝ่ายผลิตแผนกนั้นเท่านั้น (= server)
     if (it.kind !== 'cfLock') return false;
     return user.role === 'manager' || user.role === 'office' || (!!it.owner && it.owner === user.username);
   }
@@ -78,7 +81,7 @@
     { key: 'cfLock', icon: '🔒', label: 'ล็อกคิว (รอ CF)' },
     { key: 'woMissing', icon: '📋', label: 'คิวยังไม่ผูกใบผลิต (WO)' },
     { key: 'slipNoImg', icon: '🧾', label: 'สลิปยังไม่แนบรูป' },
-    { key: 'prod', icon: '🏭', label: 'งานผลิต' },
+    { key: 'prod', icon: '🏭', label: 'งานผลิตเสี่ยงไม่ทัน' },
     { key: 'chat', icon: '💬', label: 'ห้องคุย' }];
   function fbFolders_(items, readMap, me) {
     const out = [], by = {};
@@ -92,7 +95,7 @@
     const rank = k => { const i = FB_FOLDERS.map(x => x.key).indexOf(k); return i < 0 ? 99 : i; };
     return out.sort((a, b) => rank(a.key) - rank(b.key));
   }
-  if (typeof window !== 'undefined') window.__FB = { fbSort_, fbClampPos_, fbShouldAutoOpen_, fbTickStale_, fbUnread_, fbCanAct_, fbYmd_, fbReadMark_, fbTickText_, fbFolders_, fbWoPick_, fbSlipAmt_, fbSlipWhen_ };
+  if (typeof window !== 'undefined') window.__FB = { fbSort_, fbClampPos_, fbShouldAutoOpen_, fbTickStale_, fbUnread_, fbCanAct_, fbYmd_, fbReadMark_, fbTickText_, fbFolders_, fbWoPick_, fbSlipAmt_, fbSlipWhen_, fbDept_ };
   if (typeof document === 'undefined') return;
 
   // ── สถานะ ──
@@ -272,10 +275,13 @@
       h += '<div class="fbA">' + (FB.wo && FB.wo.id === it.id && FB.wo.st === 'ok' ? '<button type="button" class="p" data-fba="woLink">🔗 ผูก WO (' + n + ' ใบ)</button>' : '') + '<button type="button" data-fba="woNone">🚫 ไม่ต้องมี WO</button></div>';
     } else if (it && it.kind === 'slipNoImg' && fbCanAct_(it, CURRENT_USER)) {   // [FBSLIP] แชตเห็นแค่ข้อความสั้น · แนบรูปในหน้าแยก (เจ้าของ: ไม่ใส่ช่องแนบในแชต)
       h += '<div class="fbA"><button type="button" class="p" data-fba="slipOpen">📎 เปิดหน้าแนบสลิป (' + (((it.data || {}).list || []).length) + ' ยอด)</button></div>';
+    } else if (it && it.kind === 'prod' && fbCanAct_(it, CURRENT_USER)) {   // [FBPROD]
+      h += '<div class="fbA"><button type="button" class="p" data-fba="prodDone">✅ ทำแล้ว</button></div>';
     } else if (it && fbCanAct_(it, CURRENT_USER)) {
       h += '<div class="fbA"><button type="button" class="p" data-fba="cfConfirm">✅ คอนเฟิร์มคิว</button><button type="button" data-fba="hold">⏳ ล็อกไว้ก่อน</button><button type="button" class="d" data-fba="cfRelease">🗑 ปล่อยคิว</button></div>';
     }
     if (it && it.status === 'open' && it.kind !== 'chat') h += '<div class="fbA" style="border-top:0;padding-top:0"><button type="button" data-fb="snooze">⏰ เตือนอีกครั้งใน 1 ชม.</button></div>';
+    if (it && it.kind === 'prod' && (it.data || {}).dept && CURRENT_USER.role !== 'prod') h += '<div class="fbWarn">⚠ ฝ่ายผลิตเห็นข้อความในเรื่องนี้ — ห้ามพิมพ์ยอดเงิน</div>';
     h += '<div class="fbIn"><textarea id="fbTxt" maxlength="1000" placeholder="พิมพ์ถาม/ตอบ…" aria-label="ข้อความ"></textarea><button type="button" class="p" data-fb="send">ส่ง</button></div>';
     return h;
   }
@@ -519,7 +525,7 @@
     if (!r) { try { r = await call(body); } catch (e) { r = { ok: false, error: 'เชื่อมต่อไม่ได้' }; } }   // เน็ตหลุด → ลองซ้ำด้วย requestId เดิม (server ไม่ทำซ้ำ)
     if (!live(g, u)) return;
     if (r && r.ok) {
-      say(act === 'cfConfirm' ? '✅ คอนเฟิร์มคิวแล้ว' : act === 'cfRelease' ? '🗑 ปล่อยคิวแล้ว' : act === 'woLink' ? '🔗 ผูกใบผลิตแล้ว' : act === 'woNone' ? '🚫 บันทึกว่าไม่ต้องมี WO แล้ว' : '⏳ ล็อกไว้ก่อนแล้ว');
+      say(act === 'cfConfirm' ? '✅ คอนเฟิร์มคิวแล้ว' : act === 'cfRelease' ? '🗑 ปล่อยคิวแล้ว' : act === 'woLink' ? '🔗 ผูกใบผลิตแล้ว' : act === 'woNone' ? '🚫 บันทึกว่าไม่ต้องมี WO แล้ว' : act === 'prodDone' ? (r.still ? '⚠ ระบบยังเห็นว่างานไม่เสร็จ — กด "เสร็จ" ที่การ์ดงานด้วย' : '✅ ทำแล้ว ปิดเรื่องให้แล้ว') : '⏳ ล็อกไว้ก่อนแล้ว');
       if (act === 'woLink' || act === 'woNone') FB.wo = null;
       const id = body.followId; await fbLoad_(true); if (live(g, u) && FB.cur === id) fbThread_(id, true);
     } else { say('ไม่สำเร็จ: ' + ((r && r.error) || 'เน็ต?')); await fbLoad_(true); if (live(g, u)) fbRender_(); }
