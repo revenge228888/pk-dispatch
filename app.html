@@ -2156,7 +2156,7 @@ function logout(){
 //  ENTER APP
 // ════════════════════════════════════════
 // ── [FOLLOWBOX 24 ธ.ค. 2026] 💬 กล่องตามงาน: โค้ดอยู่ gas/follow-box.js · โหลดหลังเปิดแอป ~3 วิ ตอนเครื่องว่าง · พัง = แอปปกติ · ?nofb=1 = ไม่โหลด (วัดความเร็ว) ──
-const FB_VER = '20261224d';
+const FB_VER = '20261224e';
 function fbLoad_(){
   try{
     if(!CURRENT_USER || ['manager','office','sales','tech','prod'].indexOf(CURRENT_USER.role) < 0) return;
@@ -7171,6 +7171,7 @@ async function cfRejectId(id){
     hideLoad();
     if (!r.ok){ toast('❌ ' + (r.error||'ยกเลิกไม่ได้')); return; }
     toast('✕ ยกเลิกคิว ' + id + ' แล้ว');
+    try{ window.fbRefresh && window.fbRefresh(); }catch(e){}   // 💬 [FBCFSYNC] กล่องตามงานดึงใหม่ทันที
     cfLoad();
   } catch(e){ hideLoad(); toast('❌ เชื่อมต่อไม่ได้'); }
 }
@@ -7184,6 +7185,7 @@ async function cfConfirmIds(ids){
     let msg = '✅ ยืนยันแล้ว ' + r.confirmed.length + ' ใบ';
     if (r.skipped && r.skipped.length) msg += ' · ข้าม ' + r.skipped.length;
     toast(msg);
+    try{ window.fbRefresh && window.fbRefresh(); }catch(e){}   // 💬 [FBCFSYNC] กล่องตามงานดึงใหม่ทันที
     if (r.skipped && r.skipped.length) alert('ข้าม:\n' + r.skipped.map(s => '• ' + s.id + ' — ' + s.reason).join('\n'));
     cfLoad();
   } catch(e){ hideLoad(); toast('❌ เชื่อมต่อไม่ได้'); }
@@ -11720,6 +11722,7 @@ async function jobDeleteFromCal(id, sheet){
     hideLoad();
     if (!r.ok){ toast('❌ ' + (r.error||'ลบไม่ได้')); return; }
     toast('🗑 ลบงาน ' + id + ' แล้ว');
+    try{ window.fbRefresh && window.fbRefresh(); }catch(e){}   // 💬 [FBCFSYNC] กล่องตามงานดึงใหม่ทันที
     if (sheet === 'measure'){ await measCalReload(true); if (_measView === 'range') measRangeRun(); }
     else {
       _dashRangeJobs = [];
