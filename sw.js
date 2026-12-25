@@ -45,6 +45,18 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+// [FBLIVE 25 ธ.ค. 2026] แตะแจ้งเตือนข้อความ → กลับมาที่แอป + เปิดห้องนั้น (หน้าเว็บเป็นคนสั่งแจ้ง · ที่นี่แค่พากลับ)
+self.addEventListener('notificationclick', (e) => {
+  e.notification.close();
+  const id = (e.notification.data && e.notification.data.fb) || '';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then((ws) => {
+    const w = ws.find((c) => c.url.indexOf(SCOPE_PATH) >= 0);
+    if (!w) return self.clients.openWindow(SCOPE_PATH + 'app.html');
+    w.postMessage({ fbOpen: id });
+    return w.focus();
+  }));
+});
+
 // ให้หน้าเว็บสั่งข้ามคิวได้ (เผื่ออนาคตอยากทำปุ่ม "อัปเดตเดี๋ยวนี้")
 self.addEventListener('message', (e) => {
   if (e.data === 'pk-skip-waiting') self.skipWaiting();
