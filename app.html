@@ -562,6 +562,11 @@ body.pk-modal-open{position:fixed;left:0;right:0;width:100%;overflow:hidden;}
 /* ── Quote Form Modal ── */
 .quom-bg{position:fixed;inset:0;background:rgba(0,0,0,.8);backdrop-filter:blur(4px);z-index:600;display:none;}
 .quom-bg.on{display:flex;justify-content:center;}
+#rnModal .quom-wrap{height:100vh;height:100dvh;min-height:0;}#rnBar{display:flex;align-items:center;gap:10px;}
+.rn-h{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:8px;}.rn-j{display:flex;gap:10px;align-items:flex-start;padding:8px 0;border-top:1px solid var(--bdr);font-size:14px;cursor:pointer;}.rn-j input{width:18px;height:18px;margin:1px 0 0;flex:none;}
+.rn-mu{color:var(--mu);font-size:12.5px;}.rn-warn{color:var(--amb,#B45309);font-size:12.5px;font-weight:600;}.rn-bad{color:var(--rd);font-weight:700;}.rn-ok{color:var(--grn);font-weight:700;}.rn-sum{font-size:15px;margin:0 0 12px;}.rn-sum b{font-size:18px;}
+.rn-w{border:1px solid var(--amb,#B45309);border-radius:var(--r-md);padding:4px 14px;margin-bottom:14px;font-size:13.5px;}.rn-w div{padding:6px 0;}#rnMore summary{cursor:pointer;padding:10px 0 6px;font-size:13.5px;color:var(--mu);}
+#rnModal .prd-ctag{display:inline-flex;font-size:15px;font-weight:800;padding:3px 12px;border-radius:8px;border:2px solid #1f1a16;}.rn-t{width:100%;min-width:620px;border-collapse:collapse;font-size:14px;}.rn-t th,.rn-t td{padding:8px;text-align:right;border-top:1px solid var(--bdr);vertical-align:top;}.rn-t th{font-size:12.5px;color:var(--mu);border-top:0;}.rn-t th:first-child,.rn-t td:first-child{text-align:left;}.rn-t small{display:block;font-size:11.5px;font-weight:400;color:var(--mu);}.rn-t small.rn-bad{color:var(--rd);}.rn-t small.rn-warn{color:var(--amb,#B45309);}.rn-t .rn-s td{border-top:2px solid var(--tx);}.rn-t .rn-b td{background:var(--surf2);}.rn-t .rn-o td{border-top:2px solid var(--tx);font-weight:700;}.rn-t .rn-o b{font-size:18px;}
 .quom-wrap{width:100%;max-width:820px;background:var(--bg);min-height:100vh;display:flex;flex-direction:column;}
 .quom-head{position:sticky;top:0;background:var(--surf2);border-bottom:1px solid var(--bdr);padding:12px 18px;display:flex;align-items:center;gap:10px;z-index:5;}
 .quom-title{flex:1;font-size:15px;font-weight:700;color:var(--tx);}
@@ -992,6 +997,16 @@ tbody tr:nth-child(even){background:rgba(120,96,72,.04);}
   </div>
 </div>
 <!-- 🧾 PO FORM MODAL (S3a) -->
+<div class="quom-bg" id="rnModal">
+  <div class="quom-wrap" style="max-width:1040px;">
+    <div class="quom-head">
+      <div class="quom-title">คำนวณราง (มุ้งจีบ)</div>
+      <button class="hbtn danger" onclick="rnClose()" aria-label="ปิด">×</button>
+    </div>
+    <div class="quom-body" id="rnBody"></div>
+    <div class="quom-save-bar" id="rnBar"></div>
+  </div>
+</div>
 <div class="quom-bg" id="pomModal">
   <div class="quom-wrap">
     <div class="quom-head">
@@ -3074,6 +3089,7 @@ function renderOfficeShell(){
           <button class="btn btn-g" onclick="poLoad()">🔄 รีเฟรช</button>
           <button class="btn btn-g" onclick="poOpenHistory()">📜 ประวัติคลัง</button>
           <button class="btn btn-g" onclick="poOpenMgmt()">⚙️ จัดการ</button>
+          <button class="btn btn-g" id="rnOpenBtn" onclick="rnOpen()">คำนวณราง</button>
           <button class="btn btn-p" id="poNewBtn" onclick="poOpenNew()">+ สร้างใบสั่งซื้อ</button>
           <label style="display:flex;align-items:center;gap:6px;font-size:12px;color:var(--mu);cursor:pointer;">
             <input type="checkbox" id="poShowDeleted" onchange="poLoad()"> รวมที่ถูกลบ
@@ -14122,13 +14138,14 @@ async function railCatalogFetch(){   // ดึงรายการรางจ�
 //  อ่าน: worker /rail-count → fallback GAS pk_railCountList · ไม่มีราคาในข้อมูล
 // ════════════════════════════════════════
 let _rcData=null, _rcHost='', _rcDraft={}, _rcCombos=[], _rcGroup='jeeb', _rcSize=null;
-async function getRailCountFast(){
+// detail=true → แนบยอดที่นับจริงล่าสุด + ใช้/รับหลังนับ (หน้าคำนวณราง)
+async function getRailCountFast(detail){
   try{
-    var d=await _pkFastPost_('/rail-count');
+    var d=await _pkFastPost_('/rail-count', detail?{detail:1}:{});
     if(d&&d.ok&&Array.isArray(d.items)){ _markJobSource('sheets', d.ms); return d; }
     console.warn('[getRailCountFast] /rail-count ไม่ ok → fallback GAS:', d&&d.error);
   }catch(e){ console.warn('[getRailCountFast] /rail-count error → fallback GAS:', e&&e.message); }
-  var g=await call({action:'pk_railCountList'}); _markJobSource('gas'); return g;
+  var g=await call({action:'pk_railCountList', detail:detail?1:0}); _markJobSource('gas'); return g;
 }
 function rcKey_(t,c,z){ return t+'|'+c+'|'+(z||''); }
 // หมวด: รางมุ้งจีบ / รางบานเลื่อน-บานเปิด → แยกตามความยาว · ช่องมีเฉพาะที่อยู่ในชีตราคาต้นทุน หรือมียอดจริง
@@ -18072,6 +18089,189 @@ function poOnItemPick(i, val){
   { const _st = poStockTypeFor(c.name, c.color); if (_st) it.stockType = _st; }
   poRenderItems();
   const tv=document.getElementById('poTotalVal'); if(tv) tv.textContent = fmt(poTotal());
+}
+// ════════════════════════════════════════
+//  [RAILNEED 25 ธ.ค. 2026] คำนวณรางที่ต้องใช้ (มุ้งจีบ 4 ชนิด) — แท็บใบสั่งซื้อ → ปุ่ม "คำนวณราง"
+//  แยกรายงาน (ตัดทีละงาน) เทียบกับตัดรวมกัน → เทียบคลังจาก "นับราง" + PO ที่รอของ → เติมฟอร์ม PO ให้ตรวจ (ไม่บันทึกเอง)
+//  ⛔ สูตรรางใช้ pkpRailPieces/pkpCutFFD ตัวเดียวกับใบจัดตัด ห้ามเขียนซ้ำ · กติกาเลือกงาน/ช่วงวัน/ยอดสั่ง = tools/pk-mcp/raildraft.mjs (tests/railneed_test.mjs เทียบ 2 ฝั่ง)
+// ════════════════════════════════════════
+var _rn=null;
+function rnAddDays_(ymd,n){ var d=new Date(ymd+'T00:00:00Z'); d.setUTCDate(d.getUTCDate()+n); return d.toISOString().slice(0,10); }
+// ค่าเริ่ม = ผลิตสัปดาห์หน้า จ.–ส. → ติดตั้งถึงจันทร์ถัดจากนั้น
+function rnDefaultTo_(today){ var w=new Date(today+'T00:00:00Z').getUTCDay(); return rnAddDays_(today, (((8-w)%7)||7)+7); }
+// '' = เลือกให้เลย · 'x' = ไม่ต้องแสดง · อื่น ๆ = เหตุผลที่ไม่เลือกให้ (ผู้ใช้ติ๊กเพิ่มเองได้)
+function rnJobWhy_(j, today, to){
+  if(j.prodStatus==='ผลิตเสร็จแล้ว' || j.railStatus==='done' || j.kind==='glass') return 'x';
+  if(!j.installDate) return 'ไม่มีวันติดตั้ง';
+  if(j.installDate>to) return 'ติดตั้งหลังช่วงนี้';
+  if(j.installDate<today) return 'เลยวันติดตั้งแล้ว';
+  if(j.docStatus && j.docStatus!=='อนุมัติแล้ว') return 'ใบผลิตยังไม่อนุมัติ';
+  if(j.hasRail) return 'ติ๊กว่าได้รางแล้ว';
+  return '';
+}
+// ชิ้นรางมุ้งจีบของ 1 งาน เฉพาะที่ยังไม่ได้ตัด
+function rnPieces_(j, o){
+  var items=(o&&o.items)||[], main=(o&&o.mainColorAlu)||'', meta={wo:j.woId, name:j.customerName||''}, done={}, out=[], cut=0;
+  try{ JSON.parse(j.cutDone||'[]').forEach(function(k){ done[k]=1; }); }catch(e){}
+  pkpRailPieces(items, main, meta).forEach(function(p){
+    var left=0; for(var k=1;k<=p.qty;k++){ if(done[prdCutKey_({rail:p.rail,setNo:p.setNo,len:p.len,pidx:k},p.color)]) cut++; else left++; }
+    if(left) out.push(Object.assign({},p,{qty:left}));
+  });
+  return { pieces:out, cut:cut, other:pkpScutCollect(items, main, meta).length>0,
+    legacy:items.some(function(it){ return it&&it.type&&!(it.lsCovered||[]).length&&String(it.note||'').indexOf('♻ ใช้ชุดค้าง')>=0; }) };
+}
+// ชนิด+สี ของรายการราง PO → key (กติกาเดียวกับตอนรับของ)
+function rnPoKey_(it){
+  var n=String(it.stockName||'').trim(), c=String(it.stockColor||'').trim(), ref=String(it.catalogRef||'');
+  if(!n && ref.indexOf('|')>=0){ var q=ref.split('|'); n=q[0].trim(); if(!c) c=String(q[1]||'').trim(); }
+  return n+'|'+c;
+}
+// คำนวณล้วน (เทสได้) · jobs:[{woId, pieces}] · onOrder/draft:{'ชนิด|สี':เส้น}
+//  ⛔ คลัง = แถวที่มาจากการนับราง (ระบุความยาว) เท่านั้น · ติดลบ = ของจริงมีไม่ได้ → คิดเป็น 0 + เตือนให้นับใหม่ (ไม่สั่งเผื่อยอดติดลบ)
+function rnCalc_(d){
+  var set=d.cutSet&&Number(d.cutSet.stock)>0?{stock:Number(d.cutSet.stock),kerf:Number(d.cutSet.kerf)||0}:{stock:600,kerf:0.3};
+  var g={}, noColor={};
+  (d.jobs||[]).forEach(function(j){ (j.pieces||[]).forEach(function(p){
+    var t=pkpRailName_(p.rail); if(PK_RAIL_TYPES.indexOf(t)<0) return;
+    if(p.color===PKP_NO_COLOR){ noColor[j.woId]=1; return; }
+    var c=g[p.color]||(g[p.color]={}), x=c[t]||(c[t]={all:[],by:{}}); x.all.push(p); (x.by[j.woId]=x.by[j.woId]||[]).push(p);
+  }); });
+  var tot={alone:0,bars:0,offcuts:0,order:0,amount:0,noPrice:0,negative:0,uncounted:0};
+  var colors=rcSortColors_(Object.keys(g)).map(function(color){
+    var cells=PK_RAIL_TYPES.map(function(t){
+      var sizes=(d.catalog||[]).filter(function(x){ return x.railType===t&&x.color===color&&x.size; }).map(function(x){ return String(x.size); }), want=String(set.stock/100);
+      var size=sizes.indexOf(want)>=0?want:(sizes[0]||want), len=Number(size)*100, x=g[color][t]||{all:[],by:{}}, by={}, alone=0;
+      Object.keys(x.by).forEach(function(w){ var r=pkpCutFFD(x.by[w], len, set.kerf); by[w]={pieces:r.count, bars:r.usedStock}; alone+=r.usedStock; });
+      var pool=(d.offcuts||[]).filter(function(o){ return (o.status==='ok'||o.status==='reserved')&&o.railType===t&&o.color===color; });
+      var all=pkpCutFFDOffcut_(x.all, len, set.kerf, pool);
+      var st=(d.stock||[]).filter(function(s){ return s.railType===t&&s.color===color&&s.size; }), sum=function(k){ return st.reduce(function(a,s){ return a+(Number(s[k])||0); },0); };
+      var raw=sum('qty'), k=t+'|'+color, on=(d.onOrder||{})[k]||0, stock=Math.max(0,raw), need=Math.max(0, all.usedStock-stock-on);
+      var pr=(d.prices||[]).find(function(p){ return String(p.name).trim()===t&&String(p.color||'').trim()===color&&String(Number(p.divisor))===size; });
+      var det=st.filter(function(s){ return s.countedAt; });
+      var c={ type:t, size:size, by:by, alone:alone, bars:all.usedStock, offcuts:all.usedOffcuts, tooLong:all.bars.filter(function(b){ return b.over; }).length,
+        counted:st.length>0, raw:raw, stock:stock, countedQty:det.length?sum('countedQty'):null, countedAt:det.reduce(function(a,s){ return Math.max(a,Number(s.countedAt)||0); },0), usedAfter:sum('usedAfter'), inAfter:sum('inAfter'),
+        onOrder:on, draft:(d.draft||{})[k]||0, need:need, left:Math.max(0,stock+on-all.usedStock), price:pr?Number(pr.buyPrice)||0:null, unit:pr?String(pr.buyUnit||'').trim():'' };
+      tot.alone+=alone; tot.bars+=c.bars; tot.offcuts+=c.offcuts; tot.order+=need; tot.amount+=need*(c.price||0);
+      if(need&&!c.price) tot.noPrice++; if(c.bars&&raw<0) tot.negative++; if(c.bars&&!c.counted) tot.uncounted++;
+      return c;
+    });
+    return { color:color, cells:cells };
+  });
+  return { colors:colors, totals:tot, noColor:Object.keys(noColor) };
+}
+// รายการสั่ง → รายการในฟอร์ม PO (ผู้ใช้ตรวจ/แก้/กดบันทึกเอง) + หมายเหตุว่าสั่งให้งานไหน
+function rnPoItems_(res){
+  var out=[]; res.colors.forEach(function(c){ c.cells.forEach(function(x){ if(!x.need) return;
+    out.push({ desc:x.type+' ('+c.color+')', qty:x.need, unit:x.unit||'เส้น', unitPrice:x.price||0, total:0, receivedQty:0, catalogRef:x.type+'|'+c.color, stockType:'rail', stockName:x.type, stockColor:c.color, stockSize:x.size }); }); });
+  return out;
+}
+function rnPoNote_(res, jobs){
+  var use={}; res.colors.forEach(function(c){ c.cells.forEach(function(x){ if(x.need) Object.keys(x.by).forEach(function(w){ use[w]=1; }); }); });
+  return 'สำหรับงาน: '+jobs.filter(function(j){ return use[j.woId]; }).map(function(j){ return j.woId+' '+(j.customerName||''); }).join(', ');
+}
+async function rnEach_(list, n, fn){ var i=0; await Promise.all(Array.from({length:Math.min(n,list.length)}, async function(){ while(i<list.length){ var k=i++; await fn(list[k]); } })); }
+async function rnPrices_(){
+  try{ var d=await _pkFastPost_('/cost-prices'); if(d&&d.ok&&Array.isArray(d.prices)) return d.prices; }catch(e){ console.warn('[rnPrices_] → fallback GAS:', e&&e.message); }
+  var g=await call({action:'pk_costListPrices'}); return (g&&g.ok&&g.prices)||[];
+}
+function rnClose(){ document.getElementById('rnModal').classList.remove('on'); _rn=null; }
+async function rnOpen(){
+  var today=pkTodayStr_(), me=_rn={ today:today, to:rnDefaultTo_(today), sel:{}, orders:{}, bad:{}, off:{} };
+  document.getElementById('rnModal').classList.add('on'); document.getElementById('rnBar').innerHTML='';
+  document.getElementById('rnBody').innerHTML='<div class="loading-row">กำลังโหลดงาน ยอดนับราง และใบสั่งซื้อ...</div>';
+  try{
+    var r=await Promise.all([ getProdTrackFast(), getRailCountFast(true), rnPrices_(), getCutLotsFast(), getPOListFast({limit:200}), getOffcutsFast().catch(function(){ return null; }) ]);
+    if(_rn!==me) return;
+    [r[0],r[1],r[3],r[4]].forEach(function(x){ if(!(x&&x.ok)) throw new Error((x&&x.error)||'โหลดข้อมูลไม่สำเร็จ'); });
+    me.jobs=(r[0].jobs||[]).filter(function(j){ return rnJobWhy_(j,me.today,me.to)!=='x'; }).sort(function(a,b){ return String(a.installDate||'9').localeCompare(String(b.installDate||'9'))||String(a.woId).localeCompare(String(b.woId)); });
+    me.count=r[1]; me.prices=r[2]; me.cutSet=r[3].cutSet; me.offcuts=(r[5]&&r[5].ok&&r[5].items)||[]; me.noOffcut=!(r[5]&&r[5].ok); me.pos=[]; me.posBad=[];
+    var pos=(r[4].pos||[]).filter(function(p){ return !p.deletedAt&&['draft','sent','partial'].indexOf(p.status)>=0; });
+    await rnEach_(pos, 5, async function(p){
+      var g=await getPOGetFast(p.id).catch(function(){ return null; }); if(!(g&&g.ok&&g.po)){ me.posBad.push(p.poNo||p.id); return; }
+      var m={}, n=0; (g.po.items||[]).forEach(function(it){ var q=(Number(it.qty)||0)-(Number(it.receivedQty)||0), k=rnPoKey_(it); if(it.stockType!=='rail'||!(q>0)||PK_RAIL_TYPES.indexOf(k.split('|')[0])<0) return; m[k]=(m[k]||0)+q; n+=q; });
+      if(n) me.pos.push({ id:p.id, no:p.poNo||'', name:p.supplierName||'', status:p.status, date:p.createdAt||0, items:m, n:n });
+    });
+    if(_rn!==me) return;
+    await rnPick_(true);
+  }catch(e){ if(_rn===me) document.getElementById('rnBody').innerHTML='<div class="empty-section">โหลดไม่สำเร็จ — '+escHtml(e&&e.message||e)+' <button class="btn btn-g btn-sm" onclick="rnOpen()">ลองใหม่</button></div>'; }
+}
+// reset=true → เลือกงานตามช่วงวันใหม่ · โหลดเฉพาะใบที่เลือกและยังไม่เคยโหลด
+async function rnPick_(reset){
+  var me=_rn; if(reset){ me.sel={}; me.jobs.forEach(function(j){ if(!rnJobWhy_(j,me.today,me.to)) me.sel[j.woId]=1; }); }
+  var miss=Object.keys(me.sel).filter(function(w){ return !me.orders[w]; });
+  if(miss.length){
+    document.getElementById('rnBar').innerHTML='<span style="font-size:13px;color:var(--mu);">กำลังเปิดใบผลิต '+miss.length+' ใบ...</span>'; if(reset&&!document.getElementById('rnRes')) document.getElementById('rnBody').innerHTML='<div class="loading-row">กำลังเปิดใบผลิต '+miss.length+' ใบ...</div>';
+    await rnEach_(miss, 5, async function(w){ var r=await getProdGetFast(w).catch(function(){ return null; }); if(r&&r.ok&&r.order){ me.orders[w]=r.order; delete me.bad[w]; } else me.bad[w]=1; });
+    if(_rn!==me) return;
+  }
+  rnRender_();
+}
+function rnTo(v){ if(!/^\d{4}-\d\d-\d\d$/.test(v)||v<_rn.today){ toast('เลือกวันตั้งแต่วันนี้เป็นต้นไป'); rnRender_(); return; } _rn.to=v; rnPick_(true); }
+function rnToggle(w,on){ if(on) _rn.sel[w]=1; else delete _rn.sel[w]; rnPick_(false); }
+function rnPoToggle(id,on){ if(on) delete _rn.off[id]; else _rn.off[id]=1; rnRender_(); }
+function rnGoCount(){ rnClose(); setTab('railstock', document.querySelector('.sidebar-item[data-tab="railstock"]')); rsView('count'); }
+function rnData_(){
+  var me=_rn, on={}, dr={}, jobs=[], cutAll=[], other=[], legacy=[], bad=[];
+  me.pos.forEach(function(p){ if(p.status!=='draft'&&me.off[p.id]) return; var m=p.status==='draft'?dr:on; Object.keys(p.items).forEach(function(k){ m[k]=(m[k]||0)+p.items[k]; }); });
+  me.jobs.forEach(function(j){ if(!me.sel[j.woId]) return; if(!me.orders[j.woId]){ bad.push(j); return; }
+    var p=rnPieces_(j, me.orders[j.woId]); if(p.legacy) legacy.push(j); if(p.other) other.push(j);
+    if(p.pieces.length) jobs.push(Object.assign({},j,{pieces:p.pieces})); else if(p.cut) cutAll.push(j); });
+  var res=rnCalc_({ jobs:jobs, stock:me.count.items, catalog:me.count.catalog, onOrder:on, draft:dr, prices:me.prices, cutSet:me.cutSet, offcuts:me.offcuts });
+  return { res:res, jobs:jobs, cutAll:cutAll, other:other, legacy:legacy, bad:bad };
+}
+function rnStockCell_(c){
+  if(!c.counted) return '<b>ยังไม่นับ</b>';
+  var h='<b>'+c.stock+'</b>';
+  if(c.countedQty!=null && (c.usedAfter||c.inAfter)) h+='<small>นับได้ '+c.countedQty+(c.usedAfter?' · ตัดไป '+c.usedAfter:'')+(c.inAfter?' · รับเข้า '+c.inAfter:'')+'</small>';
+  if(c.countedAt) h+='<small>นับ '+escHtml(rcWhen_(c.countedAt))+'</small>';
+  if(c.raw<0) h+='<small class="rn-bad">ตัดเกินยอดนับ '+(-c.raw)+' เส้น</small>';
+  return h;
+}
+function rnColorHtml_(c, jobs){
+  var used=jobs.filter(function(j){ return c.cells.some(function(x){ return x.by[j.woId]; }); }), S=function(f){ return c.cells.reduce(function(a,x){ return a+f(x); },0); };
+  var row=function(cls,label,f,total){ return '<tr class="'+cls+'"><td>'+label+'</td>'+c.cells.map(function(x){ return '<td>'+f(x)+'</td>'; }).join('')+'<td>'+total+'</td></tr>'; }, dash='<span class="rn-mu">—</span>';
+  var h='<div class="quom-section"><div class="rn-h">'+prdColorTag_(c.color)+'<span>'+used.length+' งาน</span></div><div style="overflow-x:auto;"><table class="rn-t"><thead><tr><th>งาน</th>'+c.cells.map(function(x){ return '<th>'+escHtml(x.type)+'</th>'; }).join('')+'<th>รวม</th></tr></thead><tbody>';
+  used.forEach(function(j){ h+=row('','<b>'+escHtml(j.customerName||'-')+'</b><small>'+escHtml(j.woId)+(j.installDate?' · ติดตั้ง '+escHtml(ptThd(j.installDate)):' · ไม่มีวันติดตั้ง')+'</small>',
+    function(x){ var b=x.by[j.woId]; return b?'<b>'+b.bars+'</b><small>'+b.pieces+' ชิ้น</small>':dash; }, '<b>'+S(function(x){ return x.by[j.woId]?x.by[j.woId].bars:0; })+'</b>'); });
+  var al=S(function(x){ return x.alone; }), tg=S(function(x){ return x.bars; }), on=S(function(x){ return x.onOrder; }), of=S(function(x){ return x.offcuts; }), nd=S(function(x){ return x.need; });
+  h+=row('rn-s','แยกตัดทีละงาน', function(x){ return x.alone||dash; }, al)
+    +row('rn-b','ตัดรวมกัน (ใช้จริง)'+(al>tg?'<small>ประหยัด '+(al-tg)+' เส้น</small>':''), function(x){ return '<b>'+x.bars+'</b>'+(x.offcuts?'<small>+ เศษ '+x.offcuts+'</small>':'')+(x.tooLong?'<small class="rn-bad">ยาวเกินเส้น '+x.tooLong+'</small>':''); }, '<b>'+tg+'</b>')
+    +row('','คลังมี (จากนับราง)', rnStockCell_, S(function(x){ return x.stock; }))
+    +(on?row('','สั่งแล้ว รอของ', function(x){ return x.onOrder||dash; }, on):'')
+    +row('rn-o','ต้องสั่งเพิ่ม', function(x){ return (x.need?'<b>'+x.need+'</b>':x.alone?'<span class="rn-ok">พอ</span><small>เหลือ '+x.left+'</small>':'<span class="rn-mu">ไม่ใช้</span>')+(x.draft?'<small class="rn-warn">ร่าง PO มีแล้ว '+x.draft+'</small>':''); }, '<b>'+nd+'</b>');
+  return h+'</tbody></table></div></div>';
+}
+function rnRender_(){
+  var me=_rn, box=document.getElementById('rnBody'), sc=box.scrollTop, open=!!(document.getElementById('rnMore')||{}).open;
+  var d=rnData_(), r=d.res, t=r.totals, names=function(l){ return l.map(function(j){ return escHtml(j.woId+' '+(j.customerName||'')); }).join(', '); };
+  var line=function(j){ var w=rnJobWhy_(j,me.today,me.to); return '<label class="rn-j"><input type="checkbox" '+(me.sel[j.woId]?'checked ':'')+'data-w="'+escAttr(j.woId)+'" onchange="rnToggle(this.dataset.w,this.checked)"><span><b>'+escHtml(j.customerName||'-')+'</b> <span class="rn-mu">'+escHtml(j.woId)+(j.installDate?' · ติดตั้ง '+escHtml(ptThd(j.installDate)):'')+'</span>'+(w?' <span class="rn-warn">'+w+'</span>':'')+'</span></label>'; };
+  var a=me.jobs.filter(function(j){ return !rnJobWhy_(j,me.today,me.to)||me.sel[j.woId]; }), b=me.jobs.filter(function(j){ return a.indexOf(j)<0; });
+  var h='<div class="quom-section"><div class="rn-h"><b>งานที่คิด</b><label style="font-size:13px;">ติดตั้งตั้งแต่วันนี้ถึง <input type="date" class="fi" style="width:auto;display:inline-block;" id="rnTo" min="'+me.today+'" value="'+me.to+'" onchange="rnTo(this.value)"></label></div>'
+    +(a.length?a.map(line).join(''):'<div class="rn-mu">ไม่มีงานที่ต้องตัดรางในช่วงนี้</div>')
+    +(b.length?'<details id="rnMore"'+(open?' open':'')+'><summary>งานอื่นที่ยังไม่ได้ตัดราง '+b.length+' งาน (ติ๊กเพื่อคิดรวม)</summary>'+b.map(line).join('')+'</details>':'')+'</div>';
+  var w=[];
+  if(d.bad.length) w.push('เปิดใบผลิตไม่ได้ ยังไม่ได้คิดรวม: '+names(d.bad)+' <button class="btn btn-g btn-sm" onclick="rnPick_(false)">ลองใหม่</button>');
+  if(me.posBad.length) w.push('เปิดใบสั่งซื้อไม่ได้ ยอดรอของอาจไม่ครบ: '+escHtml(me.posBad.join(', ')));
+  if(t.negative) w.push('มีราง '+t.negative+' ช่องที่ตัดไปมากกว่ายอดนับ ระบบคิดว่าคลังเหลือ 0 — ควรนับใหม่ก่อนสั่ง <button class="btn btn-g btn-sm" onclick="rnGoCount()">ไปนับราง</button>');
+  if(t.uncounted) w.push('มีราง '+t.uncounted+' ช่องที่ยังไม่เคยนับ ระบบคิดว่าคลังเหลือ 0');
+  if(r.noColor.length) w.push('ใบผลิตไม่ระบุสีราง ยังไม่ได้คิดรวม: '+escHtml(r.noColor.join(', ')));
+  if(d.legacy.length) w.push('ใช้ชุดค้างแบบเก่า ยอดอาจเกินจริง: '+names(d.legacy));
+  if(d.other.length) w.push('มีรางบานเลื่อน/บานเปิดด้วย หน้านี้ยังไม่คิดให้: '+names(d.other));
+  if(d.cutAll.length) w.push('ตัดรางมุ้งจีบครบแล้ว: '+names(d.cutAll));
+  if(me.noOffcut) w.push('อ่านคลังเศษไม่ได้ คิดจากรางเต็มเส้นอย่างเดียว');
+  if(w.length) h+='<div class="rn-w">'+w.map(function(x){ return '<div>'+x+'</div>'; }).join('')+'</div>';
+  h+='<div id="rnRes">'+(r.colors.length?'<div class="rn-sum">'+d.jobs.length+' งาน · แยกตัด <b>'+t.alone+'</b> เส้น · ตัดรวม <b>'+t.bars+'</b> เส้น · ต้องสั่งเพิ่ม <b>'+t.order+'</b> เส้น</div>'+r.colors.map(function(c){ return rnColorHtml_(c,d.jobs); }).join(''):'<div class="empty-section">ไม่มีรางมุ้งจีบให้ตัดในงานที่เลือก</div>')+'</div>';
+  var P=function(p,chk){ var s=escHtml((p.no||'ร่าง')+' · '+(p.name||'-')+' · '+p.n+' เส้น')+' <span class="rn-mu">'+Object.keys(p.items).map(function(k){ return escHtml(k.replace('|',' '))+' '+p.items[k]; }).join(', ')+'</span>'; return chk?'<label class="rn-j"><input type="checkbox" '+(me.off[p.id]?'':'checked ')+'data-p="'+escAttr(p.id)+'" onchange="rnPoToggle(this.dataset.p,this.checked)"><span>'+s+'</span></label>':'<div class="rn-j"><span>'+s+'</span></div>'; };
+  var wait=me.pos.filter(function(p){ return p.status!=='draft'; }), dr=me.pos.filter(function(p){ return p.status==='draft'; });
+  if(wait.length) h+='<div class="quom-section"><div class="rn-h"><b>ใบสั่งซื้อที่รอของ (หักให้แล้ว)</b></div><div class="rn-mu">ถ้าของมาถึงและนับรวมแล้ว ให้เอาติ๊กออก ไม่งั้นจะนับซ้ำ</div>'+wait.map(function(p){ return P(p,true); }).join('')+'</div>';
+  if(dr.length) h+='<div class="quom-section"><div class="rn-h"><b>ร่างใบสั่งซื้อที่ยังไม่ส่ง (ไม่ได้หัก ระวังสั่งซ้ำ)</b></div>'+dr.map(function(p){ return P(p,false); }).join('')+'</div>';
+  box.innerHTML=h; box.scrollTop=sc;
+  document.getElementById('rnBar').innerHTML='<button class="btn btn-p" id="rnPoBtn" '+(t.order&&!d.bad.length?'':'disabled')+' onclick="rnMakePo()">สร้างร่าง PO</button><span style="flex:1;font-size:14px;">ต้องสั่งเพิ่ม <b>'+t.order+'</b> เส้น'+(t.order?' · ประมาณ ฿'+fmt(t.amount)+(t.noPrice?' (ไม่มีราคา '+t.noPrice+' รายการ)':''):'')+'</span>';
+}
+function rnMakePo(){
+  var d=rnData_(), items=rnPoItems_(d.res), note=rnPoNote_(d.res, d.jobs); if(!items.length) return;
+  rnClose(); poOpenNew(); _poForm.items=items; _poForm.note=note; poRenderModal();
+  toast('เติมรายการให้แล้ว ยังไม่ได้บันทึก — ตรวจแล้วเลือกซัพพลายเออร์ก่อนกดบันทึก');
 }
 // ── S5c: stock map + รับของ (frontend) ──
 let _poStockMap = [];
