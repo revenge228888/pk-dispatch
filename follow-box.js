@@ -50,6 +50,14 @@
     const d = it.data || {};
     return Number(d.lastMsgAt || 0) > Number((readMap || {})[it.id] || 0) && d.lastMsgBy !== me;
   }
+  // [FBLIVE 25 ธ.ค. 2026] ข้อความใหม่จากคนอื่น ระหว่างรายการเก่า → ใหม่ (ฟังก์ชันล้วน) · เรียงเก่า→ใหม่
+  function fbNews_(oldItems, newItems, me) {
+    const was = {}; (oldItems || []).forEach(it => { was[it.id] = Number((it.data || {}).lastMsgAt) || 0; });
+    return (newItems || []).filter(it => { const d = it.data || {}, at = Number(d.lastMsgAt) || 0; return at > 0 && d.lastMsgBy !== me && at > (was[it.id] || 0); })
+      .sort((a, b) => Number(a.data.lastMsgAt) - Number(b.data.lastMsgAt));
+  }
+  // ถามสัญญาณทุกกี่มิลลิวินาที: เปิดกล่อง/เพิ่งคุย = 4 วิ · เปิดแอปอยู่ = 10 วิ · อยู่แท็บอื่น = 30 วิ
+  function fbPingMs_(hidden, open, talkedAgoMs) { return hidden ? 30000 : (open || talkedAgoMs < 180000 ? 4000 : 10000); }
   // แผนกฝ่ายผลิต = pkProdDeptOf_ / prdDeptOfTeam_
   function fbDept_(team) { const t = String(team || ''); return /กระจก|glass/i.test(t) ? 'glass' : (/ผ้า|มุ้ง|mesh/i.test(t) ? 'mesh' : (/ราง|rail/i.test(t) ? 'rail' : '')); }
   function fbCanAct_(it, user) {
@@ -95,12 +103,12 @@
     const rank = k => { const i = FB_FOLDERS.map(x => x.key).indexOf(k); return i < 0 ? 99 : i; };
     return out.sort((a, b) => rank(a.key) - rank(b.key));
   }
-  if (typeof window !== 'undefined') window.__FB = { fbSort_, fbClampPos_, fbShouldAutoOpen_, fbTickStale_, fbUnread_, fbCanAct_, fbYmd_, fbReadMark_, fbTickText_, fbFolders_, fbWoPick_, fbSlipAmt_, fbSlipWhen_, fbDept_ };
+  if (typeof window !== 'undefined') window.__FB = { fbSort_, fbClampPos_, fbShouldAutoOpen_, fbTickStale_, fbUnread_, fbCanAct_, fbYmd_, fbReadMark_, fbTickText_, fbFolders_, fbWoPick_, fbSlipAmt_, fbSlipWhen_, fbDept_, fbNews_, fbPingMs_ };
   if (typeof document === 'undefined') return;
 
   // ── สถานะ ──
   // gen = รุ่นของ session (ออกจากระบบ/เปลี่ยนคน → +1 · คำตอบที่มาถึงทีหลังจาก session เก่าทิ้งหมด) · draft = ข้อความที่พิมพ์ค้าง แยกตามห้อง · shown = ห้องที่วาดอยู่
-  const FB = { user: '', gen: 0, items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false, wo: null, slip: null, acting: null, hold: '' };   // acting = {id,act} กำลังบันทึก (วาดใหม่กี่รอบปุ่มก็ยังล็อก) · hold = เรื่องที่กำลังเลือกวันนัดโอน · wo = ตัวเลือกใบผลิตของเรื่อง woMissing ที่เปิดอยู่
+  const FB = { user: '', gen: 0, items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false, wo: null, slip: null, acting: null, hold: '', sig: -1, pingT: 0, pinging: false, talkAt: 0, told: {}, title0: '' };   // sig = เลขสัญญาณล่าสุดที่ดึงแล้ว (-1 = ยังไม่รู้) · acting = {id,act} กำลังบันทึก (วาดใหม่กี่รอบปุ่มก็ยังล็อก) · hold = เรื่องที่กำลังเลือกวันนัดโอน · wo = ตัวเลือกใบผลิตของเรื่อง woMissing ที่เปิดอยู่
   const live = (g, u) => FB.gen === g && !!CURRENT_USER && CURRENT_USER.username === u;
   const K = s => 'pk_fb_' + s + '_' + (CURRENT_USER && CURRENT_USER.username || '');
   const ls = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (e) { return null; } };
@@ -139,6 +147,8 @@
       + '#fbPanel .fbA{display:flex;flex-wrap:wrap;gap:6px;padding:8px 10px;border-top:1px solid #d8d3c8}#fbPanel .fbIn{display:flex;gap:6px;padding:8px 10px;border-top:1px solid #d8d3c8}#fbPanel .fbIn textarea{flex:1;min-height:38px;max-height:110px;resize:vertical;font:inherit;padding:7px;border:1px solid #d8d3c8;border-radius:8px;background:#ffffff;color:inherit}'
       + '#fbPanel .fbFd{display:flex;align-items:center;gap:10px}#fbPanel .fbFi{font-size:22px}#fbPanel .fbFt{flex:1;min-width:0}#fbPanel .fbFn{background:#e5484d;color:#fff;border-radius:10px;padding:2px 8px;font-size:12px;font-weight:700;white-space:nowrap}#fbPanel .fbFc{color:#5b6470;font-size:13px}'
       + '#fbPanel .fbWarn{background:#fff4e5;color:#9a4b00;padding:6px 10px;font-size:12.5px}'
+      + '#fbToasts{position:fixed;z-index:9020;top:14px;right:14px;width:min(340px,calc(100vw - 28px));display:flex;flex-direction:column;gap:8px}'
+      + '#fbToasts .fbT{display:flex;gap:8px;align-items:flex-start;text-align:left;font:inherit;font-size:14px;width:100%;background:#fffdf9;color:#1b1f24;border:1px solid #d8d3c8;border-left:5px solid #1f6feb;border-radius:12px;padding:10px 12px;box-shadow:0 10px 30px rgba(0,0,0,.28);cursor:pointer}#fbToasts .fbT b{display:block}#fbToasts .fbT span{flex:1;min-width:0;overflow-wrap:anywhere}#fbToasts .fbT small{color:#5b6470}#fbToasts .fbT i{font-style:normal;padding:2px 6px;color:#5b6470}'
       + '#fbHdrBtn{display:none}'
       + '.fbOv{position:fixed;inset:0;z-index:9000;background:rgba(0,0,0,.55);display:flex;align-items:center;justify-content:center;padding:12px}.fbOv.top{z-index:9010}'
       + '.fbOv .fbBox{background:#fffdf9;color:#1b1f24;border-radius:14px;width:min(460px,100%);max-height:calc(100vh - 24px);overflow:auto;padding:14px;font-size:14px;box-shadow:0 14px 40px rgba(0,0,0,.3)}'
@@ -219,7 +229,7 @@
     const stale = fbTickStale_(FB.tick, Date.now()) && FB.loaded;
     const fd = FB.folder ? (FB_FOLDERS.filter(x => x.key === FB.folder)[0] || { icon: '📁', label: FB.folder }) : null;   // [FBFOLDER] หัวบอกโฟลเดอร์ที่อยู่
     const head = '<div class="fbH">' + (FB.cur || FB.folder ? '<button type="button" data-fb="back" aria-label="กลับ">‹</button>' : '') + '<span>' + (fd && !FB.cur ? esc(fd.icon + ' ' + fd.label) : '💬 กล่องตามงาน') + '</span><span class="sp"></span>'
-      + '<button type="button" data-fb="hide" title="ซ่อนไอคอน (เปิดได้จากปุ่ม 💬 บนหัว)">ซ่อนกล่อง</button><button type="button" data-fb="close" aria-label="ปิด">✕</button></div>'
+      + '<button type="button" data-fb="mute" aria-label="' + (ls(K('mute')) === '1' ? 'เปิดเสียงแจ้งเตือน' : 'ปิดเสียงแจ้งเตือน') + '" title="เสียงแจ้งเตือนข้อความ">' + (ls(K('mute')) === '1' ? '🔕' : '🔔') + '</button><button type="button" data-fb="hide" title="ซ่อนไอคอน (เปิดได้จากปุ่ม 💬 บนหัว)">ซ่อนกล่อง</button><button type="button" data-fb="close" aria-label="ปิด">✕</button></div>'
       + (stale ? '<div class="fbWarn">⚠ ตัวตรวจขัดข้อง — ' + esc(fbTickText_(FB.tick, Date.now())) + ' · รายการอาจไม่ครบ'
         + (CURRENT_USER.role === 'manager' ? ' <button type="button" data-fb="ticknow" style="min-height:28px;padding:2px 8px;margin-left:4px">🔄 ตรวจตอนนี้</button>' : '') + '</div>' : '');
     p.innerHTML = head + (FB.cur ? fbThreadHtml_() : FB.folder ? fbListHtml_() : fbFolderHtml_());
@@ -243,6 +253,7 @@
       h += '<button type="button" class="fbIt fbFd' + (f.need ? ' need' : '') + '" data-fbf="' + esc(f.key) + '"><span class="fbFi">' + f.icon + '</span><span class="fbFt"><b>' + esc(f.label) + '</b>' + (f.unread ? '<span class="fbDot" aria-label="ยังไม่อ่าน"></span>' : '') + '<small>' + esc(sub) + '</small></span>'
         + (f.need ? '<span class="fbFn">ต้องจัดการ ' + f.need + '</span>' : '<span class="fbFc">' + f.n + '</span>') + '<span class="fbFc">›</span></button>';
     });
+    if (typeof Notification !== 'undefined' && Notification.permission === 'default') h += '<div class="fbWarn" style="border-radius:10px;margin-top:10px">🔔 อยากให้เด้งเตือนตอนใช้แท็บหรือโปรแกรมอื่นอยู่ด้วยไหม? <button type="button" data-fb="askNoti" style="min-height:30px;padding:3px 10px;margin-top:4px">เปิดแจ้งเตือนบนเครื่องนี้</button></div>';
     h += '</div><div class="fbA"><button type="button" class="p" data-fb="ask">💬 ถามผู้จัดการ/ออฟฟิศ</button></div>';
     return h;
   }
@@ -450,16 +461,18 @@
     else if (a === 'send') fbSend_();
     else if (a === 'snooze') fbSnooze_(t);
     else if (a === 'ticknow') fbTickNow_(t);
+    else if (a === 'mute') { const on = ls(K('mute')) === '1'; ls(K('mute'), on ? null : '1'); if (on) fbBeep_(); say(on ? '🔔 เปิดเสียงแจ้งเตือนแล้ว' : '🔕 ปิดเสียงแล้ว (ป้ายข้อความยังเด้ง)'); fbRender_(); }
+    else if (a === 'askNoti') { try { Promise.resolve(Notification.requestPermission()).then(p => { say(p === 'granted' ? '🔔 เปิดแจ้งเตือนบนเครื่องนี้แล้ว' : 'เบราว์เซอร์ไม่อนุญาต — เปิดได้ในการตั้งค่าเว็บไซต์'); fbRender_(); }); } catch (x) { say('เครื่องนี้ไม่รองรับ'); } }
     else if (a === 'woReload') { const it = FB.items.filter(x => x.id === FB.cur)[0]; if (it) fbWoLoad_(it, true); }
   }
   // fresh = เพิ่งเขียนเอง → ขอ worker อ่านชีตใหม่ ไม่ใช้ของที่จำไว้ 15 วิ
-  async function fbThread_(id, fresh) {
+  async function fbThread_(id, fresh, v) {
     const g = FB.gen, u = FB.user;
     const it0 = FB.items.filter(x => x.id === id)[0];
     FB.folder = id === '__new_chat__' ? 'chat' : (it0 ? String(it0.kind || 'other') : FB.folder);   // [FBFOLDER] ย้อนกลับ = โฟลเดอร์ของเรื่องนี้
     FB.cur = id; fbRender_();
     if (id === '__new_chat__') return;
-    const r = await fbRead_('/follow-msgs', 'pk_followMsgs', fresh ? { followId: id, fresh: true } : { followId: id });
+    const r = await fbRead_('/follow-msgs', 'pk_followMsgs', fresh ? { followId: id, fresh: true } : { followId: id, v: v || Math.max(0, FB.sig) });
     if (!live(g, u)) return;   // [FBFIX ข้อ 8] ออกจากระบบ/เปลี่ยนคนระหว่างรอ → ทิ้ง
     if (r && r.ok) { FB.msgs[id] = r.msgs || []; const rm = readMap(); rm[id] = fbReadMark_(FB.msgs[id], rm[id]); ls(K('read'), JSON.stringify(rm)); }   // [FBFIX ข้อ 12]
     else if (FB.cur === id) say('โหลดข้อความไม่ได้: ' + ((r && r.error) || 'เน็ต?'));
@@ -474,7 +487,7 @@
     const cur = retry ? retry.room : FB.cur;   // [FBFIX ข้อ 7] ส่งใหม่ = ห้องเดิมของข้อความนั้น
     const m = retry || { pend: true, text: text, by: CURRENT_USER.username, byName: CURRENT_USER.name || CURRENT_USER.username, type: 'msg', rq: rid(), room: cur };
     if (m.sending) return;
-    m.fail = false; m.sending = true;
+    m.fail = false; m.sending = true; FB.talkAt = Date.now();
     if (!retry) { (FB.pend[cur] = FB.pend[cur] || []).push(m); if (ta) ta.value = ''; FB.draft[cur] = ''; }
     fbRender_();
     let r; try { r = await call({ action: 'pk_followSend', followId: cur === '__new_chat__' ? '' : cur, text: text, requestId: m.rq }); } catch (e) { r = { ok: false, error: e.message }; }
@@ -549,22 +562,88 @@
   }
 
   // ── โหลด / ดึงใหม่ ──
-  async function fbLoad_(fresh) {
+  async function fbLoad_(fresh, v) {
     const g = FB.gen, u = FB.user;
-    const r = await fbRead_('/follow-list', 'pk_followList', fresh ? { fresh: true } : {});
+    const r = await fbRead_('/follow-list', 'pk_followList', fresh ? { fresh: true } : { v: v || Math.max(0, FB.sig) });   // v = ห้ามตอบของที่เก่ากว่าสัญญาณที่เห็นแล้ว (worker มีหลายเครื่อง แคชคนละชุด)
     if (!live(g, u)) return false;   // [FBFIX ข้อ 8] คำตอบของ session เก่า ห้ามทับของคนใหม่
     if (!r || !r.ok) return false;
+    const news = FB.loaded ? fbNews_(FB.items, r.items, u).filter(it => Number(it.data.lastMsgAt) > (FB.told[it.id] || 0)) : [];   // เปิดแอปครั้งแรก = ไม่เด้งของเก่า (ดูเลขบนไอคอน)
     FB.items = r.items || []; FB.counts = r.counts || { need: 0 }; FB.tick = r.tick || null; FB.loaded = true;
     fbBadge_(); if (FB.open && !FB.cur) fbRender_();
+    news.forEach(it => { FB.told[it.id] = Number(it.data.lastMsgAt); });   // ข้อความเดียวเด้งครั้งเดียว
+    if (news.length) fbAlert_(news);
     return true;
   }
+
+  // ════════ [FBLIVE 25 ธ.ค. 2026 เจ้าของสั่ง] ข้อความใหม่ขึ้นเอง + แจ้งเตือน (อยู่ในแอป ไม่ส่ง LINE/Discord) ════════
+  let _ac = null;
+  function fbBeep_() {
+    if (ls(K('mute')) === '1') return;
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return;
+      _ac = _ac || new AC(); if (_ac.state === 'suspended') _ac.resume();
+      [[880, 0], [1175, 0.16]].forEach(([f, t]) => { const o = _ac.createOscillator(), g = _ac.createGain(), s = _ac.currentTime + t; o.frequency.value = f; g.gain.setValueAtTime(0.0001, s); g.gain.exponentialRampToValueAtTime(0.18, s + 0.02); g.gain.exponentialRampToValueAtTime(0.0001, s + 0.15); o.connect(g); g.connect(_ac.destination); o.start(s); o.stop(s + 0.16); });
+    } catch (e) {}
+  }
+  function fbGo_(id) { if (!FB.items.some(x => x.id === id)) return; const b = $('fbToasts'); if (b) b.remove(); FB.wo = null; FB.hold = ''; FB.open = true; fbPanel_().classList.add('on'); fbThread_(id); }
+  function fbToast_(it) {
+    let box = $('fbToasts'); if (!box) { box = document.createElement('div'); box.id = 'fbToasts'; box.setAttribute('role', 'status'); document.body.appendChild(box); }
+    const old = box.querySelector('[data-id="' + it.id + '"]'); if (old) old.remove();
+    const d = it.data || {}, b = document.createElement('button'); b.type = 'button'; b.className = 'fbT'; b.dataset.id = it.id;
+    b.innerHTML = '<span><b>💬 ' + esc(d.lastMsgName || d.lastMsgBy) + '</b>' + esc(d.lastMsgText) + (it.kind === 'chat' ? '' : '<br><small>' + esc(it.title) + '</small>') + '</span><i data-x aria-label="ปิด">✕</i>';
+    b.onclick = e => { if (e.target.closest('[data-x]')) { b.remove(); return; } fbGo_(it.id); };
+    box.appendChild(b); while (box.children.length > 3) box.firstChild.remove();
+    const die = () => setTimeout(() => { if (document.hidden) return document.addEventListener('visibilitychange', die, { once: true }); b.remove(); }, 12000); die();   // อยู่แท็บอื่น = รอจนกลับมาเห็น
+  }
+  async function fbNotify_(it) {   // แท็บ/โปรแกรมอื่นอยู่ → แจ้งเตือนของเครื่อง (ถ้าอนุญาตไว้)
+    try {
+      if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return;
+      const d = it.data || {}, t = '💬 ' + (d.lastMsgName || d.lastMsgBy), o = { body: String(d.lastMsgText || ''), tag: 'fb-' + it.id, renotify: true, icon: 'icon-192.png', data: { fb: it.id } };
+      const reg = navigator.serviceWorker && await navigator.serviceWorker.getRegistration();
+      if (reg) await reg.showNotification(t, o); else { const n = new Notification(t, o); n.onclick = () => { window.focus(); fbGo_(it.id); n.close(); }; }
+    } catch (e) {}
+  }
+  function fbTitle_(n) { if (n) { if (!FB.title0) FB.title0 = document.title; document.title = '💬 ข้อความใหม่ · ' + FB.title0; } else if (FB.title0) { document.title = FB.title0; FB.title0 = ''; } }
+  function fbAlert_(news) {
+    const show = news.filter(it => document.hidden || !(FB.open && FB.cur === it.id));   // กำลังเปิดห้องนั้นอยู่ = ข้อความขึ้นเอง ไม่ต้องเด้ง
+    FB.talkAt = Date.now();
+    if (!show.length) return;
+    show.slice(-3).forEach(fbToast_); fbBeep_();
+    if (document.hidden) { fbTitle_(show.length); fbNotify_(show[show.length - 1]); }
+  }
+  // ถามสัญญาณ (เบา ไม่แตะ Google) → เลขเปลี่ยน = ดึงรายการ + ห้องที่เปิดอยู่ · ถามไม่ได้ = เงียบ (ยังมีรอบดึงเต็ม 60 วิ)
+  async function fbPing_() {
+    const g = FB.gen, u = FB.user; if (FB.pinging) return;
+    FB.pinging = true;
+    const ab = typeof AbortController === 'function' ? new AbortController() : null, kill = ab && setTimeout(() => ab.abort(), 8000);   // เน็ตค้าง = เลิกรอ (ตอนเปิดแอปรอสัญญาณก่อนดึงครั้งแรก)
+    try {
+      const r = await fetch(API.replace(/\/api$/, '/follow-ping'), { method: 'POST', headers: { 'Content-Type': 'application/json' }, signal: ab ? ab.signal : undefined, body: JSON.stringify({ username: CURRENT_USER.username, token: CURRENT_USER.token }) });
+      const d = await r.json(); clearTimeout(kill); if (!live(g, u) || !d || !d.ok) return;
+      if (FB.sig < 0) { FB.sig = d.v; return; }
+      if (d.v === FB.sig) return;
+      if (!(await fbLoad_(false, d.v))) return;   // ดึงไม่ได้ = ไม่ขยับเลข รอบหน้าลองใหม่
+      FB.sig = d.v;
+      if (live(g, u) && !document.hidden && FB.open && FB.cur && FB.cur !== '__new_chat__') await fbThread_(FB.cur, false, d.v);
+    } catch (e) {} finally { clearTimeout(kill); if (FB.gen === g) FB.pinging = false; }
+  }
+  function fbPingLoop_() {
+    const g = FB.gen; clearTimeout(FB.pingT);
+    FB.pingT = setTimeout(async () => { if (FB.gen !== g || !CURRENT_USER) return; await fbPing_(); if (FB.gen === g) fbPingLoop_(); }, fbPingMs_(document.hidden, FB.open, Date.now() - FB.talkAt));
+  }
+  document.addEventListener('visibilitychange', () => {
+    if (!FB.user || !CURRENT_USER || CURRENT_USER.username !== FB.user) return;
+    if (!document.hidden) { fbTitle_(0); if (FB.open && FB.cur && FB.cur !== '__new_chat__') fbThread_(FB.cur); fbPing_(); }
+    fbPingLoop_();
+  });
+  if (navigator.serviceWorker) navigator.serviceWorker.addEventListener('message', e => { if (e.data && e.data.fbOpen && FB.user) fbGo_(e.data.fbOpen); });
   // [FBFIX ข้อ 8] ออกจากระบบ (app ไม่โหลดหน้าใหม่) → หยุดดึง + เอากล่อง/ไอคอน/ปุ่มออก + ล้างของในหน่วยความจำ
   function fbTeardown() {
     FB.gen++;
     if (FB.timer) clearInterval(FB.timer);
+    clearTimeout(FB.pingT); fbTitle_(0);
     window.removeEventListener('resize', fbKeepIn_);
-    ['fbIcon', 'fbPanel', 'fbHdrBtn', 'fbSlipM', 'fbSlipC'].forEach(id => { const el = $(id); if (el) el.remove(); });
-    Object.assign(FB, { user: '', items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false, wo: null, slip: null, acting: null, hold: '' });
+    ['fbIcon', 'fbPanel', 'fbHdrBtn', 'fbSlipM', 'fbSlipC', 'fbToasts'].forEach(id => { const el = $(id); if (el) el.remove(); });
+    Object.assign(FB, { user: '', items: [], counts: { need: 0 }, tick: null, cur: '', folder: '', shown: null, msgs: {}, pend: {}, draft: {}, timer: 0, busy: false, open: false, loaded: false, wo: null, slip: null, acting: null, hold: '', sig: -1, pingT: 0, pinging: false, talkAt: 0, told: {} });
   }
   async function fbBoot() {
     if (!CURRENT_USER || ['manager', 'office', 'sales', 'tech', 'prod'].indexOf(CURRENT_USER.role) < 0) { if (FB.user) fbTeardown(); return; }
@@ -575,8 +654,11 @@
     if (CURRENT_USER.role === 'manager' && ls(K('ensure')) !== fbYmd_(Date.now())) {   // ติดตั้งตัวตรวจวันละครั้ง (ไม่รอ)
       call({ action: 'pk_followEnsure' }).then(r => { if (r && r.ok && live(g, u)) ls(K('ensure'), fbYmd_(Date.now())); }).catch(() => {});
     }
+    await fbPing_();   // [FBLIVE] จำเลขสัญญาณก่อนดึงครั้งแรก (ข้อความที่เข้ามาระหว่างดึง = รอบถัดไปเห็น)
+    if (!live(g, u)) return;
     const okLoad = await fbLoad_();
     if (!live(g, u)) return;
+    fbPingLoop_();
     const today = fbYmd_(Date.now());
     if (okLoad && fbShouldAutoOpen_(FB.counts, ls(K('hidden')) === '1', ls(K('auto')), today)) { ls(K('auto'), today); fbOpen_(); }
     if (FB.timer) clearInterval(FB.timer);
