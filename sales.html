@@ -11,8 +11,12 @@
   ฝังใน app.html แท็บ ledger (iframe) · session จาก localStorage pk_user (เหมือน glass-calc.html)
   อ่าน: worker /ledger-list → ทางสำรอง GAS pk_ledgerList · เขียน: GAS pk_ledgerAdd / pk_ledgerSet (ทีละช่อง เบื้องหลัง) / pk_ledgerDelete
   สูตรเงิน (เจ้าของยืนยัน 17 ธ.ค. 2026 · ห้ามเปลี่ยนโดยไม่ถาม):
-    ยอดที่ต้องชำระ = ยอดก่อน VAT · VAT = 7% (พิมพ์ทับได้) · ยอดรวม = ยอด + VAT · ยอดคงค้าง = ยอดรวม − มัดจำ
+    ยอดที่ต้องชำระ = ยอดก่อน VAT · VAT = 7% (พิมพ์ทับได้) · ยอดรวม = ยอด + VAT · ยอดคงค้าง = ยอดรวม − หัก ณ ที่จ่าย − มัดจำ
+    [LDGWHT 25 ธ.ค. 2026 เจ้าของยืนยัน] หัก ณ ที่จ่าย = ติ๊กต่อใบ · 3% ของยอดก่อน VAT (พิมพ์ทับได้) · ยอดขายไม่เปลี่ยน ลดเฉพาะยอดที่ต้องรับ · รับเงิน 2 งวดเหมือนเดิม
     สรุปรายเดือน "ยอดขาย" = ยอดก่อน VAT (เหมือนไฟล์เดิม)
+  [LDGBOOK 25 ธ.ค. 2026] แยกเล่ม 📗 ปกติ / 📘 VAT (= ช่อง "งาน VAT" ของใบ · จำเล่มที่เปิดไว้) · ยอดบนจอทุกตัวตามเล่มที่เปิด
+  [LDGCARRY] ROWS มีใบปีก่อนที่ยังค้างรับ/มีเงินเข้าปีนี้ด้วย → ห้ามรวมเป็นยอดขายของปี (ใช้ inYear/yearOf คัดเสมอ)
+  [LDGFAST] ตารางวาดทีละ 150 แถว (เลื่อนลง = วาดต่อ) · แก้ช่อง = วาดใหม่เฉพาะแถวนั้น (rowSoon) · จับคู่ใบผลิต/คิวผ่านดัชนี (woIx/jobIx)
   Export: คอลัมน์ A–U ตามไฟล์ "ยอดขาย-สถานะงาน โครง.xlsx" · วันที่เป็นปี พ.ศ. (ไฟล์เดิมเก็บปี 2570 ตรง ๆ สูตร DATE(2570,..) จึงใช้ได้)
   ⚠ ไฟล์ CRLF + ไทย — แก้ด้วย Edit tool เท่านั้น
 -->
@@ -90,7 +94,9 @@ body.wrapall .t td{vertical-align:top}
 @media(max-width:900px){.cols{grid-template-columns:minmax(0,1fr)}}
 .card{background:var(--surf);border:1px solid var(--bdr);border-radius:12px;padding:12px 16px}
 .card h2{font-size:17px;margin:0 0 8px}
-.mrow{display:grid;grid-template-columns:52px minmax(0,1fr) 110px;gap:8px;align-items:center;font-size:13px;margin:3px 0}
+.t tr.more td{background:var(--surf2);padding:6px 10px}
+.mv.cash{color:var(--grn)}
+.mrow{display:grid;grid-template-columns:52px minmax(0,1fr) 110px 110px;gap:8px;align-items:center;font-size:13px;margin:3px 0}
 .mbar{display:flex;height:15px;border-radius:4px;overflow:hidden;background:var(--surf2)}
 .mbar i{display:block;height:100%}
 .mv{text-align:right;font-variant-numeric:tabular-nums}
@@ -156,11 +162,12 @@ body.embed .wrap{padding-top:8px}
       <label>ประเภทลูกค้า<select id="aType"></select></label>
       <label>ยอดที่ต้องชำระ (ก่อน VAT)<input type="text" id="aTotal" inputmode="decimal"></label>
       <label>งาน VAT<select id="aVat"><option value="">ไม่ VAT</option><option value="1">VAT 7%</option></select></label>
+      <label>หัก ณ ที่จ่าย<select id="aWht"><option value="">ไม่หัก</option><option value="1">หัก 3% ของยอดก่อน VAT</option></select></label>
       <label>มัดจำ<input type="text" id="aDep" inputmode="decimal"></label>
       <label>วันที่รับมัดจำ<input type="text" id="aDepDate" placeholder="วัน/เดือน/ปี พ.ศ."></label>
       <label>ช่องทางการชำระเงิน<select id="aPay1"></select></label>
       <label>ผู้รับงาน<input type="text" id="aTaker" list="takerList"></label>
-    </div><datalist id="takerList"></datalist><div class="note" id="aMsg"></div></div>
+    </div><datalist id="takerList"></datalist><div class="note" id="aCalc" style="margin:0;color:var(--tx)"></div><div class="note" id="aMsg"></div></div>
     <div class="df"><button class="btn" type="button" data-close>ยกเลิก</button><button class="btn p" type="submit" id="aSave">บันทึก</button></div>
   </form>
 </dialog>
@@ -168,7 +175,8 @@ body.embed .wrap{padding-top:8px}
 <dialog id="pasteDlg" style="max-width:min(980px,96vw)">
   <div class="dh"><b>วางใบจองจาก Excel</b><span class="sp"></span><button class="btn" type="button" data-close>ปิด</button></div>
   <div class="db">
-    <p class="note" style="margin:0">คัดลอกแถวจากไฟล์ "ยอดขาย-สถานะงาน" (ติดหัวตารางมาด้วยจะดีที่สุด · ไม่มีหัว = เรียงคอลัมน์ A–U ตามไฟล์โครง) แล้ววางในช่องนี้ · ตรวจทุกแถวก่อนเพิ่ม · ผิดแถวไหน = ยังไม่เพิ่มเลย</p>
+    <p class="note" style="margin:0">คัดลอกแถวจากไฟล์ "ยอดขาย-สถานะงาน" (ติดหัวตารางมาด้วยจะดีที่สุด · ไม่มีหัว = เรียงคอลัมน์ A–U ตามไฟล์โครง) แล้ววางในช่องนี้ · ตรวจทุกแถวก่อนเพิ่ม · ผิดแถวไหน = ยังไม่เพิ่มเลย · วางได้ทั้งปีในครั้งเดียว (ไม่เกิน 2,000 แถว) · แถวที่มียอดในช่อง VAT เข้า 📘 เล่ม VAT ที่เหลือเข้า 📗 เล่มปกติ</p>
+    <div id="pLast" class="note" style="margin:0"></div>
     <textarea id="pTxt" placeholder="วางที่นี่ (Ctrl+V)"></textarea>
     <div id="pSum" class="note" style="margin:0"></div>
     <div class="prev" id="pPrev"></div>
@@ -208,13 +216,16 @@ const JOB=['รอปริ้นท์ใบจอง','รอเข้าต�
 const PAY=['โอนเงิน-SCB','โอนเงิน-TTB','เงินสด','รูดบัตร'];   // เจ้าของยืนยัน 17 ธ.ค. 2026
 const ST_CLASS={'รอปริ้นท์ใบจอง':'st-print','รอเข้าติดตั้ง':'st-wait','ยกเลิก':'st-cancel','ติดตั้งแล้วรอชำระ':'st-due'};   // = กฎสีของไฟล์เดิม (ช่องชื่อลูกค้า)
 const ST_FILL={'รอปริ้นท์ใบจอง':'FFFFFF00','รอเข้าติดตั้ง':'FF00B0F0','ยกเลิก':'FFFF0000','ติดตั้งแล้วรอชำระ':'FFFFC000'};
-const VAT_RATE=0.07;
+const VAT_RATE=0.07,WHT_RATE=0.03;
+const BOOKS=[['nov','📗 เล่มปกติ'],['vat','📘 เล่ม VAT'],['all','ทั้งหมด']],BOOK_NM={nov:'📗 เล่มปกติ',vat:'📘 เล่ม VAT',all:''};
+const PASTE_MAX=2000;   // = PK_LEDGER_MANY_MAX (Code_Ledger.gs)
 
 // ═══════════ สูตร (pure · เทส tests/sales_test.mjs) ═══════════
 const r2=x=>Math.round((+x||0)*100)/100;
 const vatAmt=o=>o.isVat?((o.vatMan!==''&&o.vatMan!=null)?r2(o.vatMan):r2((+o.total||0)*VAT_RATE)):0;
 const grand=o=>r2((+o.total||0)+vatAmt(o));
-const bal=o=>Math.max(0,r2(grand(o)-(+o.dep||0)));
+const whtAmt=o=>o.isWht?((o.whtMan!==''&&o.whtMan!=null)?r2(o.whtMan):r2((+o.total||0)*WHT_RATE)):0;
+const bal=o=>Math.max(0,r2(grand(o)-whtAmt(o)-(+o.dep||0)));
 const ymdOk=s=>/^\d{4}-\d{2}-\d{2}$/.test(String(s||''));
 const monLabel=ymd=>{const p=String(ymd).split('-');return MON[+p[1]-1]+String(+p[0]+543).slice(2);};
 // สถานะการชำระ อัตโนมัติ: ยกเลิก / ชำระครบ <เดือนที่รับเงินครบ> / ค้างชำระ (ติดตั้งแล้ว) / รอชำระส่วนที่เหลือ
@@ -229,9 +240,15 @@ const pst=o=>o.pstMan||autoPst(o);
 const isDue=o=>!o.deletedAt&&o.jobSt!=='ยกเลิก'&&String(o.jobSt||'').indexOf('ติดตั้งแล้ว')===0&&bal(o)>0&&!ymdOk(o.bal2Date);
 // ผูกใบผลิต: เลขที่ใบจอง == refNo ของใบผลิต (ตรง 1 ใบเท่านั้น · ซ้ำ = ให้เลือก ไม่เดา — กฎเหล็กข้อ 2)
 const normRef=s=>String(s||'').trim().toLowerCase();
-function woMatch(o,wos){const k=normRef(o.bookNo);if(!k)return [];return (wos||[]).filter(w=>normRef(w.refNo)===k);}
+// [LDGFAST] ดัชนีค้นใบผลิต/คิว (สร้างครั้งเดียวต่อชุดข้อมูล) — ผลเท่ากับไล่หาทุกแถว
+const _ix=new WeakMap();
+function ixOf(arr,mk){if(!arr||!arr.length)return null;let x=_ix.get(arr);if(!x||x.n!==arr.length){x=mk(arr);x.n=arr.length;_ix.set(arr,x);}return x;}
+const ixAdd=(m,k,v)=>{if(!k)return;const a=m.get(k);if(a)a.push(v);else m.set(k,[v]);};
+const woIx=wos=>ixOf(wos,l=>{const ref=new Map(),id=new Map();l.forEach(w=>{ixAdd(ref,normRef(w.refNo),w);if(!id.has(w.woId))id.set(w.woId,w);});return {ref,id};});
+const jobIx=qj=>ixOf(qj,l=>{const ref=new Map(),wo=new Map();l.forEach((j,i)=>{ixAdd(ref,normRef(j.ref),i);(j.wos||[]).forEach(w=>ixAdd(wo,w,i));});return {ref,wo};});
+function woMatch(o,wos){const k=normRef(o.bookNo),x=k&&woIx(wos);return (x&&x.ref.get(k))||[];}
 function woLink(o,wos){
-  if(o.woMan)return {v:o.woMan,man:true,wo:(wos||[]).find(w=>w.woId===o.woMan)||null};
+  if(o.woMan)return {v:o.woMan,man:true,wo:(woIx(wos)||{id:new Map()}).id.get(o.woMan)||null};
   const m=woMatch(o,wos);
   return m.length===1?{v:m[0].woId,auto:true,wo:m[0]}:{v:'',n:m.length,list:m};
 }
@@ -244,8 +261,9 @@ function sqmOf(o,wos){
 // [SALES รอบ 3] งานคิวของใบจอง: [ref:] = เลขที่ใบจอง หรือ [wo:] มีใบผลิตที่ผูกกับใบจอง (ตรงตัวเท่านั้น)
 function jobsOf(o,qj,wos){
   const k=normRef(o.bookNo),w=woLink(o,wos).v;
-  if(!k&&!w)return [];
-  return (qj||[]).filter(j=>(k&&normRef(j.ref)===k)||(w&&(j.wos||[]).indexOf(w)>=0));
+  const x=(k||w)&&jobIx(qj);if(!x)return [];
+  const a=(k&&x.ref.get(k))||[],b=(w&&x.wo.get(w))||[];
+  return (b.length?[...new Set(a.concat(b))].sort((p,q)=>p-q):a).map(i=>qj[i]);
 }
 // วันนัดติดตั้ง = งานแรกในคิว · วันจบงาน = วันล่าสุดที่ช่างกดจบงานจริง (ไม่นับ "ต่องาน")
 function autoInst(o,qj,wos){const d=jobsOf(o,qj,wos).map(j=>j.date).filter(Boolean).sort();return d[0]||'';}
@@ -266,7 +284,7 @@ const parseNum=s=>{const t=String(s==null?'':s).replace(/[,\s฿]/g,'');if(t==='
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const todayYmd=()=>{const d=new Date();return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());};
 const yearOf=o=>ymdOk(o.openDate)?+o.openDate.slice(0,4)+543:0;
-window.__SALES={vatAmt,grand,bal,autoPst,pst,isDue,woMatch,woLink,sqmOf,thd,parseTh,parseNum,monLabel,jobsOf,autoInst,autoDone};   // ให้เทสเรียกได้
+window.__SALES={vatAmt,whtAmt,grand,bal,autoPst,pst,isDue,woMatch,woLink,sqmOf,thd,parseTh,parseNum,monLabel,jobsOf,autoInst,autoDone};   // ให้เทสเรียกได้
 
 // ═══════════ คอลัมน์ (A–U = ไฟล์โครง · app = หน้าจออย่างเดียว ไม่ export) ═══════════
 const COLS=[
@@ -275,6 +293,7 @@ const COLS=[
  {k:'bookNo',t:'เลขที่ใบจอง',x:'F'},{k:'custType',t:'ประเภทลูกค้า',opts:TYPES,f:1,x:'G'},
  {k:'total',t:'ยอดที่ต้องชำระ (ก่อน VAT)',ty:'num',x:'H',xt:'ยอดที่ต้องชำระ'},
  {k:'isVat',t:'งาน VAT',ty:'vat',f:1,app:1},{k:'vatAmt',t:'VAT',ty:'vatAmt',x:'I'},{k:'grand',t:'ยอดรวม VAT',ty:'calc',app:1},
+ {k:'wht',t:'หัก ณ ที่จ่าย',ty:'wht',f:1,app:1},
  {k:'dep',t:'มัดจำ',ty:'num',x:'J'},{k:'depDate',t:'วันที่รับมัดจำ',ty:'date',x:'K'},{k:'pay1',t:'ช่องทางการชำระเงิน',opts:PAY,f:1,x:'L'},
  {k:'bal',t:'ยอดคงค้าง',ty:'calc',x:'M'},{k:'bal2Date',t:'วันที่รับยอดคงค้าง',ty:'date',x:'N'},{k:'pay2',t:'ช่องทางการชำระเงิน2',opts:PAY,x:'O'},
  {k:'taker',t:'ผู้รับงาน',f:1,x:'P'},{k:'pst',t:'สถานะงานการชำระ',ty:'pst',f:1,x:'Q',xt:'สถานะงานการขำระ'},{k:'jobSt',t:'สถานะงาน /เอกสาร',opts:JOB,f:1,x:'R'},
@@ -287,7 +306,8 @@ const FIELD_OF={vatAmt:'vatMan',pst:'pstMan',wo:'woMan',sqm:'sqmMan'};
 const U=(()=>{try{return JSON.parse(localStorage.getItem('pk_user')||'null');}catch(e){return null;}})();
 let ROWS=[],WOS=[],YEARS=[],QJ=[];
 const instEff=o=>o.instDate||autoInst(o,QJ,WOS),doneEff=o=>o.doneDate||autoDone(o,QJ,WOS);   // ค่าที่พิมพ์ชนะ · ว่าง = จากคิว
-const S={year:new Date().getFullYear()+543,vat:'all',mon:-1,q:'',f:{},trash:false};
+const S={year:new Date().getFullYear()+543,vat:'nov',mon:-1,q:'',f:{},trash:false,carry:false,desc:false};
+try{const b=localStorage.getItem('pk_sales_book');if(BOOK_NM[b]!==undefined)S.vat=b;S.desc=localStorage.getItem('pk_sales_desc')==='1';}catch(e){}
 try{const y=+localStorage.getItem('pk_sales_year');if(y>2500)S.year=y;}catch(e){}
 if(/embed=1/.test(location.search))document.body.classList.add('embed');
 
@@ -325,10 +345,11 @@ async function pump(){
   if(res&&res.ok){
     Q.shift();
     if(row&&res.row){row.updatedAt=res.row.updatedAt;row.updatedBy=res.row.updatedBy;}
+    if(!Q.some(x=>x.id===op.id)){const tr=trOf(op.id);if(tr)tr.classList.remove('pend');}
   }else if(res&&res.conflict&&res.row){
     Q.shift();
     if(row){const pend=new Set(Q.filter(x=>x.id===op.id).map(x=>x.field));Object.keys(res.row).forEach(k=>{if(!pend.has(k))row[k]=res.row[k];});}
-    toast(res.error||'มีคนแก้ก่อน — โหลดค่าล่าสุดแล้ว');renderSoon();
+    toast(res.error||'มีคนแก้ก่อน — โหลดค่าล่าสุดแล้ว');if(row)rowSoon(row);
   }else{
     qErr={op,error:(res&&res.error)||'บันทึกไม่สำเร็จ'};
   }
@@ -342,28 +363,32 @@ function dockRender(){
 }
 document.getElementById('dock').addEventListener('click',e=>{
   if(e.target.id==='qRetry'){qErr=null;dockRender();pump();}
-  if(e.target.id==='qDrop'&&qErr){const op=Q.shift(),row=ROWS.find(o=>o.id===op.id);if(row)row[op.field]=op.old;qErr=null;toast('ทิ้งการแก้ช่องนั้นแล้ว (กลับเป็นค่าเดิม)');renderSoon();dockRender();pump();}
+  if(e.target.id==='qDrop'&&qErr){const op=Q.shift(),row=ROWS.find(o=>o.id===op.id);if(row)row[op.field]=op.old;qErr=null;toast('ทิ้งการแก้ช่องนั้นแล้ว (กลับเป็นค่าเดิม)');if(row)rowSoon(row);dockRender();pump();}
 });
 window.addEventListener('beforeunload',e=>{if(Q.length){e.preventDefault();e.returnValue='';}});
 
 // ═══════════ กรอง ═══════════
 const val=(o,c)=>{
   if(c.k==='isVat')return o.isVat?'VAT':'ไม่ VAT';
+  if(c.k==='wht')return o.isWht?'หัก ณ ที่จ่าย':'ไม่หัก';
   if(c.k==='pst')return pst(o);
   if(c.k==='wo')return woLink(o,WOS).v||'(ยังไม่ผูก)';
   return o[c.k]==null?'':String(o[c.k]);
 };
 function inYear(o){const y=yearOf(o);return !y||y===S.year;}
-function baseList(){return ROWS.filter(o=>(S.trash?!!o.deletedAt:!o.deletedAt)&&inYear(o));}
+const inBook=o=>S.vat==='all'||(S.vat==='vat')===!!o.isVat;
+// [LDGCARRY] ใบจองปีก่อน ๆ ที่ยังไม่ได้รับยอดคงค้าง (ไม่นับเป็นยอดขายปีนี้)
+function isCarry(o){const y=yearOf(o);return y>0&&y<S.year&&canRecv(o);}
+function baseList(){return ROWS.filter(o=>S.trash?!!o.deletedAt&&inYear(o):S.carry?isCarry(o):!o.deletedAt&&inYear(o));}
 function filtered(ignoreVat){
   const q=S.q.toLowerCase();
   return baseList().filter(o=>{
-    if(!ignoreVat&&S.vat!=='all'&&(S.vat==='vat')!==!!o.isVat)return false;
+    if(!ignoreVat&&!inBook(o))return false;
     if(S.mon>=0&&!(ymdOk(o.openDate)&&+o.openDate.slice(5,7)-1===S.mon))return false;
     if(q&&![o.name,o.tel,o.bookNo,o.addr,o.woMan,woLink(o,WOS).v].some(v=>String(v||'').toLowerCase().includes(q)))return false;
     for(const k in S.f){const c=COLS.find(x=>x.k===k);if(S.f[k].length&&!S.f[k].includes(val(o,c)))return false;}
     return true;
-  }).sort((a,b)=>String(a.openDate||'9').localeCompare(String(b.openDate||'9'))||(a.createdAt-b.createdAt));
+  }).sort((a,b)=>{const x=a.openDate||'9',y=b.openDate||'9',c=x<y?-1:x>y?1:(a.createdAt-b.createdAt);return S.desc?-c:c;});
 }
 const visCols=()=>COLS.filter(c=>!(S.vat==='nov'&&(c.k==='vatAmt'||c.k==='grand')));
 
@@ -375,6 +400,11 @@ function cell(o,c){
     if(!o.isVat)return '<td class="num"><div class="c mu">-</div></td>';
     const man=o.vatMan!==''&&o.vatMan!=null;
     return '<td class="num'+(man?'':' calc')+'"><div class="c"><span contenteditable="'+ed+'" data-id="'+id+'" data-f="vatMan" data-ty="numopt">'+money(vatAmt(o))+'</span>'+(man?'<span class="man" title="แก้เอง">✎</span><button class="rst" data-rst="vatMan" data-id="'+id+'" title="กลับเป็น 7%">↺</button>':'')+'</div></td>';
+  }
+  if(c.k==='wht'){
+    const man=o.isWht&&o.whtMan!==''&&o.whtMan!=null;
+    return '<td class="num'+(o.isWht&&!man?' calc':'')+'"><div class="c"><label style="float:left;margin-right:8px"'+(o.isWht?'':' class="mu"')+'><input type="checkbox" data-id="'+id+'" data-f="isWht" '+(o.isWht?'checked':'')+(S.trash?' disabled':'')+' aria-label="หัก ณ ที่จ่าย 3%">'+(o.isWht?'':' หัก 3%')+'</label>'+
+      (o.isWht?'<span contenteditable="'+ed+'" data-id="'+id+'" data-f="whtMan" data-ty="numopt">'+money(whtAmt(o))+'</span>'+(man?'<span class="man" title="แก้เอง">✎</span><button class="rst" data-rst="whtMan" data-id="'+id+'" title="กลับเป็น 3%">↺</button>':''):'')+'</div></td>';
   }
   if(c.k==='grand')return '<td class="num calc"><div class="c">'+money(grand(o))+'</div></td>';
   if(c.k==='bal')return '<td class="num calc"><div class="c">'+money(bal(o))+'</div></td>';
@@ -409,22 +439,63 @@ function rowHtml(o,i){
   return '<tr data-row="'+esc(o.id)+'" class="'+(o.jobSt==='ยกเลิก'?'cancel ':'')+(isDue(o)?'due ':'')+(pend?'pend':'')+'"><td class="rn" data-det="'+esc(o.id)+'" title="ดูรายละเอียดใบจองนี้" role="button" tabindex="0">'+(i+1)+'</td>'+visCols().map(c=>cell(o,c)).join('')+
     '<td><div class="c">'+(S.trash?'<button class="btn" data-restore="'+esc(o.id)+'" style="min-height:28px;padding:2px 10px">กู้คืน</button>':(canRecv(o)?'<button class="btn" data-recv="'+esc(o.id)+'" style="min-height:28px;padding:2px 10px;background:var(--grn-t);border-color:var(--grn);color:var(--grn);font-weight:600" title="บันทึกว่าได้รับยอดคงค้างแล้ว">รับยอดคงค้าง</button> ':'')+'<button class="rst" data-del="'+esc(o.id)+'" title="ย้ายไปถังขยะ" style="color:var(--rd)">ลบ</button>')+'</div></td></tr>';
 }
-let _rt=0;function renderSoon(){clearTimeout(_rt);_rt=setTimeout(render,30);}
+// [LDGFAST] LIST = แถวตามที่กรอง · SHOWN = วาดแล้วกี่แถว · _drawing = กำลังแทน DOM (ช่องที่ถูกถอดจะยิง focusout — ห้ามนับเป็นการแก้)
+const CHUNK=150;let LIST=[],SHOWN=0,_sig='',_drawing=false;
+const cssId=id=>window.CSS&&CSS.escape?CSS.escape(id):id;
+const trOf=id=>document.querySelector('#tb tbody tr[data-row="'+cssId(id)+'"]');
+const _dirty=new Set();let _dt=0;
+function rowSoon(o){_dirty.add(o.id);clearTimeout(_dt);_dt=setTimeout(flushRows,30);}
+function flushRows(){
+  const ids=[..._dirty];_dirty.clear();if(!document.getElementById('tb'))return;
+  const l=filtered();
+  if(!l.length||l.length!==LIST.length||l.some((o,i)=>o!==LIST[i])){render();return;}   // แก้แล้วย้ายที่/หลุดจากตัวกรอง → วาดทั้งตาราง
+  LIST=l;ids.forEach(redrawRow);renderTotals();
+}
+// แทน DOM โดยไม่ทำให้ช่องที่กำลังพิมพ์หลุดโฟกัส
+function keepFocus(root,fn){
+  const a=document.activeElement,k=a&&root.contains(a)&&a.dataset&&a.dataset.f?[a.dataset.id,a.dataset.f]:null;
+  _drawing=true;try{fn();}finally{_drawing=false;}
+  if(k){const tr=trOf(k[0]),el=tr&&tr.querySelector('[data-f="'+k[1]+'"]');if(el)el.focus({preventScroll:true});}
+}
+function redrawRow(id){const tr=trOf(id),i=LIST.findIndex(o=>o.id===id);if(tr&&i>=0)keepFocus(tr,()=>{tr.outerHTML=rowHtml(LIST[i],i);});}
+const moreHtml=()=>SHOWN<LIST.length?'<tr class="more"><td colspan="'+(visCols().length+2)+'"><div class="c mu">แสดง '+SHOWN.toLocaleString()+' จาก '+LIST.length.toLocaleString()+' ใบ — เลื่อนลงเพื่อดูต่อ (ยอดรวมด้านล่างนับครบทุกใบ)</div></td></tr>':'';
+function appendMore(){
+  if(SHOWN>=LIST.length)return false;
+  const b=document.getElementById('tb').tBodies[0],m=b.querySelector('tr.more'),from=SHOWN;if(m)m.remove();
+  SHOWN=Math.min(LIST.length,SHOWN+CHUNK);
+  b.insertAdjacentHTML('beforeend',LIST.slice(from,SHOWN).map((o,i)=>rowHtml(o,from+i)).join('')+moreHtml());return true;
+}
+function reveal(o){const i=LIST.indexOf(o);if(i<0)return;while(SHOWN<=i&&appendMore());const tr=trOf(o.id);if(tr)tr.scrollIntoView({block:'center'});}
 function render(){
   const cs=visCols(),list=filtered(),tb=document.getElementById('tb');if(!tb)return;
-  document.getElementById('title').textContent='สมุดยอดขาย ปี '+S.year+(S.trash?' · ถังขยะ':'');
+  const g=document.getElementById('grid'),sig=JSON.stringify([S.year,S.vat,S.mon,S.q,S.f,S.trash,S.carry,S.desc]),same=sig===_sig,top=same?g.scrollTop:0;
+  clearTimeout(_dt);_dirty.clear();_sig=sig;LIST=list;SHOWN=Math.min(list.length,same?Math.max(CHUNK,SHOWN):CHUNK);
+  keepFocus(tb,()=>{
   tb.tHead.innerHTML='<tr><th class="rn">#</th>'+cs.map(c=>'<th><div class="h">'+esc(c.t)+((c.f||c.opts)?'<button class="fbtn'+(S.f[c.k]&&S.f[c.k].length?' on':'')+'" data-flt="'+c.k+'" aria-label="กรอง '+esc(c.t)+'">▾</button>':'')+'</div></th>').join('')+'<th></th></tr>';
-  tb.tBodies[0].innerHTML=list.map(rowHtml).join('')||'<tr><td colspan="'+(cs.length+2)+'"><div class="empty">'+(S.trash?'ถังขยะว่าง':(baseList().length?'ไม่มีรายการตามที่กรอง':'ยังไม่มีใบจองของปี '+S.year+' — กด "＋ เพิ่มใบจอง"'))+'</div></td></tr>';
+  tb.tBodies[0].innerHTML=list.slice(0,SHOWN).map(rowHtml).join('')+moreHtml()||'<tr><td colspan="'+(cs.length+2)+'"><div class="empty">'+(S.trash?'ถังขยะว่าง':S.carry?'ไม่มีใบจองปีก่อนที่ค้างรับ':(baseList().length?(baseList().some(inBook)?'ไม่มีรายการตามที่กรอง':'ยังไม่มีใบจองใน '+BOOK_NM[S.vat]+' ของปี '+S.year+' (อีกเล่มมีข้อมูล)'):'ยังไม่มีใบจองของปี '+S.year+' — กด "＋ เพิ่มใบจอง"'))+'</div></td></tr>';
+  });
+  g.scrollTop=top;
+  renderTotals();
+}
+function renderTotals(){
+  const cs=visCols(),list=LIST,tb=document.getElementById('tb');
+  document.getElementById('title').textContent='สมุดยอดขาย ปี '+S.year+(S.vat==='all'?'':' · '+BOOK_NM[S.vat])+(S.trash?' · ถังขยะ':S.carry?' · ค้างจากปีก่อน':'');
   const live=list.filter(o=>o.jobSt!=='ยกเลิก'),sum=f=>live.reduce((a,o)=>a+(+f(o)||0),0);
-  const foot={name:live.length+' ใบ',total:money(sum(o=>o.total)),vatAmt:money(sum(vatAmt)),grand:money(sum(grand)),dep:money(sum(o=>o.dep)),bal:money(sum(bal)),sqm:sum(o=>parseFloat(sqmOf(o,WOS).v)||0).toFixed(2)};
-  tb.tFoot.innerHTML='<tr><td class="rn">Σ</td>'+cs.map(c=>'<td class="'+(['num','calc','vatAmt','sqm'].includes(c.ty)?'num':'')+'"><div class="c">'+(foot[c.k]??'')+'</div></td>').join('')+'<td></td></tr>';
+  const foot={name:live.length+' ใบ',total:money(sum(o=>o.total)),vatAmt:money(sum(vatAmt)),grand:money(sum(grand)),wht:money(sum(whtAmt)),dep:money(sum(o=>o.dep)),bal:money(sum(bal)),sqm:sum(o=>parseFloat(sqmOf(o,WOS).v)||0).toFixed(2)};
+  tb.tFoot.innerHTML='<tr><td class="rn">Σ</td>'+cs.map(c=>'<td class="'+(['num','calc','vatAmt','wht','sqm'].includes(c.ty)?'num':'')+'"><div class="c">'+(foot[c.k]??'')+'</div></td>').join('')+'<td></td></tr>';
   const all=filtered(true);
   const n=(id,v)=>{const e=document.getElementById(id);if(e)e.textContent=v;};
   n('nAll',all.length);n('nNov',all.filter(o=>!o.isVat).length);n('nVat',all.filter(o=>o.isVat).length);
   const due=live.filter(isDue);
   const paid=o=>(+o.dep||0)+(ymdOk(o.bal2Date)?bal(o):0);
-  const k=[['ยอดขายก่อน VAT',money(sum(o=>o.total)),''],['VAT รวม',money(sum(vatAmt)),''],['รับเงินแล้ว (รวม VAT)',money(sum(paid)),'grn'],['ค้างรับ (ติดตั้งแล้ว)',money(due.reduce((a,o)=>a+bal(o),0)),'red'],['จำนวนใบจอง',live.length+' ใบ','']];
+  const cr=ROWS.filter(o=>isCarry(o)&&inBook(o)),crSum=cr.reduce((a,o)=>a+bal(o),0),wh=sum(whtAmt);
+  let k=[['ยอดขายก่อน VAT',money(sum(o=>o.total)),''],['VAT รวม',money(sum(vatAmt)),''],['รับเงินแล้ว (รวม VAT)',money(sum(paid)),'grn'],['ค้างรับ (ติดตั้งแล้ว)',money(due.reduce((a,o)=>a+bal(o),0)),'red'],['จำนวนใบจอง',live.length+' ใบ','']];
   if(S.vat==='nov')k.splice(1,1);
+  if(wh>0)k.splice(k.length-1,0,['ถูกหัก ณ ที่จ่าย',money(wh),'']);
+  if(cr.length)k.splice(k.length-1,0,['ค้างจากปีก่อน ('+cr.length+' ใบ)',money(crSum),'red']);
+  if(S.carry)k=[['ค้างจากปีก่อน',money(sum(bal)),'red'],['ติดตั้งแล้ว ยังไม่รับเงิน',money(due.reduce((a,o)=>a+bal(o),0)),'red'],['จำนวนใบจอง',live.length+' ใบ','']];
+  const cb=document.getElementById('carryBtn');cb.style.display=(cr.length||S.carry)&&!S.trash?'':'none';cb.textContent=S.carry?'← กลับปี '+S.year:'ค้างจากปีก่อน ('+cr.length+')';cb.classList.toggle('on',S.carry);
+  [...document.getElementById('vatSeg').children].forEach(b=>{const on=b.dataset.v===S.vat;b.classList.toggle('on',on);b.setAttribute('aria-pressed',on?'true':'false');});
   document.getElementById('kpis').innerHTML=k.map(([a,b,c])=>'<div class="kpi '+c+'"><small>'+a+'</small><b>'+b+'</b></div>').join('');
   const fl=Object.keys(S.f).filter(x=>S.f[x].length);
   document.getElementById('fl').innerHTML=fl.map(x=>'<button class="ftag" data-clr="'+x+'">'+esc(COLS.find(c=>c.k===x).t)+': '+esc(S.f[x].join(', '))+' ✕</button>').join('')+(fl.length?'<button class="ftag" data-clr="*">ล้างตัวกรองทั้งหมด</button>':'');
@@ -432,13 +503,16 @@ function render(){
   renderSide();renderGroup(list);
 }
 function renderSide(){
-  const rs=ROWS.filter(o=>!o.deletedAt&&o.jobSt!=='ยกเลิก'&&yearOf(o)===S.year);
+  const lv=ROWS.filter(o=>!o.deletedAt&&o.jobSt!=='ยกเลิก'&&inBook(o)),rs=lv.filter(o=>yearOf(o)===S.year);
+  const ce=String(S.year-543)+'-',cash=new Array(12).fill(0);   // เงินเข้าตามวันที่รับจริง (มัดจำ + ยอดคงค้าง · รวมใบจองปีอื่นที่จ่ายในปีนี้)
+  lv.forEach(o=>{if(ymdOk(o.depDate)&&o.depDate.startsWith(ce))cash[+o.depDate.slice(5,7)-1]+=+o.dep||0;if(ymdOk(o.bal2Date)&&o.bal2Date.startsWith(ce))cash[+o.bal2Date.slice(5,7)-1]+=bal(o);});
   const by=MON.map((m,i)=>{const x=rs.filter(o=>+o.openDate.slice(5,7)-1===i);return {m,nv:x.filter(o=>!o.isVat).reduce((a,o)=>a+(+o.total||0),0),v:x.filter(o=>o.isVat).reduce((a,o)=>a+(+o.total||0),0),n:x.length};});
   const mx=Math.max(...by.map(b=>b.nv+b.v))||1;
-  document.getElementById('mon12').innerHTML=by.map(b=>'<div class="mrow"><span>'+b.m+'</span><div class="mbar"><i style="width:'+(b.nv/mx*100)+'%;background:var(--acc)"></i><i style="width:'+(b.v/mx*100)+'%;background:var(--blu)"></i></div><span class="mv">'+money(b.nv+b.v)+'</span></div>').join('');
+  document.getElementById('mon12').innerHTML=by.map((b,i)=>'<div class="mrow"><span>'+b.m+'</span><div class="mbar"><i style="width:'+(b.nv/mx*100)+'%;background:var(--acc)"></i><i style="width:'+(b.v/mx*100)+'%;background:var(--blu)"></i></div><span class="mv">'+money(b.nv+b.v)+'</span><span class="mv cash">'+money(cash[i])+'</span></div>').join('')+
+    '<div class="mrow" style="font-weight:700;border-top:1px solid var(--bdr);padding-top:4px"><span>รวม</span><span></span><span class="mv">'+money(by.reduce((a,b)=>a+b.nv+b.v,0))+'</span><span class="mv cash">'+money(cash.reduce((a,b)=>a+b,0))+'</span></div>';
   const now=new Date();
-  const due=ROWS.filter(o=>isDue(o)&&inYear(o)).map(o=>{const ie=instEff(o),d=ymdOk(ie)?Math.round((now-new Date(ie+'T00:00:00'))/864e5):null;return {o,d};}).sort((a,b)=>(b.d??-1)-(a.d??-1));
-  document.getElementById('due').innerHTML=due.length?'<ul>'+due.map(x=>'<li><span>'+esc(x.o.name||'(ไม่มีชื่อ)')+' · '+esc(x.o.bookNo||'-')+(x.o.isVat?' · VAT':'')+'<br><span class="age">'+(x.d==null?'ไม่มีวันนัด':x.d>=0?'นัดติดตั้ง '+x.d+' วันก่อน':'นัดติดตั้ง '+esc(thd(instEff(x.o))))+(x.o.pstMan?' · '+esc(x.o.pstMan):'')+'</span></span><span style="text-align:right"><b>'+money(bal(x.o))+'</b><br><button class="btn" data-recv="'+esc(x.o.id)+'" style="min-height:28px;padding:1px 10px;margin-top:3px;font-size:13px">รับยอดคงค้าง</button></span></li>').join('')+'</ul>':'<p class="note">ไม่มี</p>';
+  const DUE_MAX=100,due=ROWS.filter(o=>isDue(o)&&inBook(o)&&(inYear(o)||isCarry(o))).map(o=>{const ie=instEff(o),d=ymdOk(ie)?Math.round((now-new Date(ie+'T00:00:00'))/864e5):null;return {o,d};}).sort((a,b)=>(b.d??-1)-(a.d??-1));
+  document.getElementById('due').innerHTML=due.length?'<p class="note" style="margin:0 0 4px">'+due.length+' ใบ · รวม '+money(due.reduce((a,x)=>a+bal(x.o),0))+' บาท</p><ul>'+due.slice(0,DUE_MAX).map(x=>'<li><span>'+esc(x.o.name||'(ไม่มีชื่อ)')+' · '+esc(x.o.bookNo||'-')+(x.o.isVat?' · VAT':'')+(inYear(x.o)?'':' · <b>ใบปี '+yearOf(x.o)+'</b>')+'<br><span class="age">'+(x.d==null?'ไม่มีวันนัด':x.d>=0?'นัดติดตั้ง '+x.d+' วันก่อน':'นัดติดตั้ง '+esc(thd(instEff(x.o))))+(x.o.pstMan?' · '+esc(x.o.pstMan):'')+(x.o.jobSt==='ติดตั้งแล้วชำระแล้ว'?' · สถานะว่าชำระแล้ว แต่ยังไม่ใส่วันที่รับเงิน':'')+'</span></span><span style="text-align:right"><b>'+money(bal(x.o))+'</b><br><button class="btn" data-recv="'+esc(x.o.id)+'" style="min-height:28px;padding:1px 10px;margin-top:3px;font-size:13px">รับยอดคงค้าง</button></span></li>').join('')+'</ul>'+(due.length>DUE_MAX?'<p class="note">แสดง '+DUE_MAX+' ใบที่ค้างนานสุด</p>':''):'<p class="note">ไม่มี</p>';
 }
 
 // ═══════════ แก้ในช่อง ═══════════
@@ -452,27 +526,30 @@ function onEditDone(el){
   const o=rowOf(el.dataset.id);if(!o)return;
   const f=el.dataset.f,ty=el.dataset.ty,t=el.textContent.trim();
   let v;
-  if(ty==='date'){v=parseTh(t);if(v===null){toast('วันที่ต้องเป็น วัน/เดือน/ปี พ.ศ. เช่น 5/1/2570');renderSoon();return;}if(el.dataset.autoymd&&v===el.dataset.autoymd)v='';}
-  else if(ty==='num'){v=parseNum(t);if(v===null){toast('ต้องเป็นตัวเลข');renderSoon();return;}if(v==='')v=0;}
-  else if(ty==='numopt'){   // VAT: ว่าง/เท่ากับ 7% = อัตโนมัติ
-    const n=parseNum(t);if(n===null){toast('VAT ต้องเป็นตัวเลข');renderSoon();return;}
-    v=(n===''||Math.abs(n-r2((+o.total||0)*VAT_RATE))<0.005)?'':n;
-    if(v!=='')toast('VAT แก้เอง · กด ↺ เพื่อกลับเป็น 7%');
+  if(ty==='date'){v=parseTh(t);if(v===null){toast('วันที่ต้องเป็น วัน/เดือน/ปี พ.ศ. เช่น 5/1/2570');rowSoon(o);return;}if(el.dataset.autoymd&&v===el.dataset.autoymd)v='';}
+  else if(ty==='num'){v=parseNum(t);if(v===null){toast('ต้องเป็นตัวเลข');rowSoon(o);return;}if(v==='')v=0;}
+  else if(ty==='numopt'){   // VAT / หัก ณ ที่จ่าย: ว่าง/เท่ากับ 7% (3%) = อัตโนมัติ
+    const [nm,rate]=f==='whtMan'?['หัก ณ ที่จ่าย',WHT_RATE]:['VAT',VAT_RATE];
+    const n=parseNum(t);if(n===null||n<0){toast(nm+' ต้องเป็นตัวเลข');rowSoon(o);return;}
+    v=(n===''||Math.abs(n-r2((+o.total||0)*rate))<0.005)?'':n;
+    if(v!==''&&String(v)!==String(o[f]))toast(nm+' แก้เอง · กด ↺ เพื่อกลับเป็น '+rate*100+'%');
   }else{
     v=t;
     if(el.dataset.auto!==undefined&&t===el.dataset.auto)v='';   // พิมพ์ค่าเท่ากับค่าอัตโนมัติ = ใช้อัตโนมัติ
   }
-  commit(o,f,v);renderSoon();
+  commit(o,f,v);rowSoon(o);
 }
 const grid=()=>document.getElementById('grid');
 function bindGrid(){
   const g=grid();
-  g.addEventListener('focusout',e=>{const el=e.target;if(el.isContentEditable&&el.dataset&&el.dataset.f)onEditDone(el);});
+  g.addEventListener('scroll',()=>{if(SHOWN<LIST.length&&g.scrollTop+g.clientHeight>g.scrollHeight-900)appendMore();},{passive:true});
+  g.addEventListener('focusout',e=>{const el=e.target;if(!_drawing&&el.isContentEditable&&el.dataset&&el.dataset.f)onEditDone(el);});
   g.addEventListener('change',e=>{
     const el=e.target;if(!el.dataset||!el.dataset.f)return;const o=rowOf(el.dataset.id);if(!o)return;
-    if(el.type==='checkbox'){commit(o,'isVat',el.checked);toast(el.checked?'เป็นงาน VAT · คิด VAT 7% ให้แล้ว':'เป็นงานไม่ VAT');}
+    if(el.dataset.f==='isWht'){commit(o,'isWht',el.checked);toast(el.checked?'หัก ณ ที่จ่าย '+money(whtAmt(o))+' · คงค้างเหลือ '+money(bal(o)):'ไม่หัก ณ ที่จ่ายแล้ว · คงค้าง '+money(bal(o)));}
+    else if(el.type==='checkbox'){commit(o,'isVat',el.checked);toast((S.vat==='all'?(el.checked?'เป็นงาน VAT':'เป็นงานไม่ VAT'):'ย้าย '+(o.bookNo||o.name||'ใบนี้')+' ไป '+BOOK_NM[el.checked?'vat':'nov']+' แล้ว')+(el.checked?' · คิด VAT 7% ให้แล้ว':''));}
     else commit(o,el.dataset.f,el.value);
-    renderSoon();
+    rowSoon(o);
   });
   g.addEventListener('keydown',e=>{
     const el=e.target;
@@ -483,7 +560,9 @@ function bindGrid(){
     if(!mv)return;if(el.tagName==='SELECT'&&(e.key==='ArrowUp'||e.key==='ArrowDown'))return;
     if(el.isContentEditable&&e.key==='Enter'&&e.shiftKey)return;
     e.preventDefault();
-    const td=el.closest('td'),tr=td.parentElement,rows=tr.parentElement.children;
+    const td=el.closest('td'),tr=td.parentElement;
+    if([...tr.parentElement.children].indexOf(tr)+2>=SHOWN)appendMore();
+    const rows=tr.parentElement.querySelectorAll('tr[data-row]');
     let ci=[...tr.children].indexOf(td),ri=[...rows].indexOf(tr);
     ri=Math.max(0,Math.min(rows.length-1,ri+mv[0]));ci=Math.max(1,Math.min(tr.children.length-2,ci+mv[1]));
     const rid=rows[ri]&&rows[ri].dataset.row;
@@ -520,10 +599,10 @@ document.addEventListener('click',async e=>{
   if(pw){
     const o=rowOf(pw.dataset.pickwo),l=woMatch(o,WOS);
     openPop(pw,'<b>เลือกใบผลิตของ '+esc(o.bookNo)+'</b>'+l.map(w=>'<label><input type="radio" name="pw" value="'+esc(w.woId)+'"> '+esc(w.woId)+' · '+esc(w.cust||'')+(w.sqm!==''?' · มุ้งจีบ '+w.sqm+' ตร.ม.':'')+'</label>').join('')+'<div class="pa"><button class="btn p" data-pa="ok">ผูกใบนี้</button></div>',
-      ev=>{if(ev.target.dataset.pa!=='ok')return;const v=pop.querySelector('input:checked');if(v){commit(o,'woMan',v.value);toast('ผูก '+v.value+' แล้ว');}closePop();render();});
+      ev=>{if(ev.target.dataset.pa!=='ok')return;const v=pop.querySelector('input:checked');if(v){commit(o,'woMan',v.value);toast('ผูก '+v.value+' แล้ว');}closePop();rowSoon(o);});
     return;
   }
-  const rs=t.closest('[data-rst]');if(rs){const o=rowOf(rs.dataset.id);if(o){commit(o,rs.dataset.rst,'');toast('กลับเป็นค่าอัตโนมัติแล้ว');render();}return;}
+  const rs=t.closest('[data-rst]');if(rs){const o=rowOf(rs.dataset.id);if(o){commit(o,rs.dataset.rst,'');toast('กลับเป็นค่าอัตโนมัติแล้ว');rowSoon(o);}return;}
   if(t.dataset.clr){if(t.dataset.clr==='*')S.f={};else delete S.f[t.dataset.clr];render();return;}
   const rv=t.closest('[data-recv]');if(rv){const o=rowOf(rv.dataset.recv);if(o)openRecv(rv,o);return;}
   const dt=t.closest('[data-det]');if(dt){const o=rowOf(dt.dataset.det);if(o)openDetail(o);return;}
@@ -543,7 +622,7 @@ const canRecv=o=>!o.deletedAt&&o.jobSt!=='ยกเลิก'&&bal(o)>0&&!ymdOk(
 window.__SALES.recvChanges=recvChanges;window.__SALES.canRecv=canRecv;
 function openRecv(btn,o){
   const pay=o.pay2||o.pay1||'',st=o.jobSt==='ติดตั้งแล้วรอชำระ';
-  openPop(btn,'<b>รับยอดคงค้าง · '+esc(o.bookNo||o.name||'')+'</b><div style="font-size:20px;font-weight:700;margin:4px 0 8px">'+money(bal(o))+' บาท</div>'+
+  openPop(btn,'<b>รับยอดคงค้าง · '+esc(o.bookNo||o.name||'')+'</b><div style="font-size:20px;font-weight:700;margin:4px 0 8px">'+money(bal(o))+' บาท</div>'+(o.isWht?'<div class="note" style="margin:-6px 0 8px">หักภาษี ณ ที่จ่าย '+money(whtAmt(o))+' แล้ว</div>':'')+
     '<label style="display:grid;gap:3px">วันที่รับเงิน<input type="text" id="rvDate" value="'+esc(thd(todayYmd()))+'" placeholder="วัน/เดือน/ปี พ.ศ."></label>'+
     '<label style="display:grid;gap:3px;margin-top:6px">ช่องทาง<select id="rvPay"><option></option>'+PAY.map(x=>'<option'+(x===pay?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select></label>'+
     (o.jobSt!=='ติดตั้งแล้วชำระแล้ว'?'<label><input type="checkbox" id="rvSt"'+(st?' checked':'')+'> เปลี่ยนสถานะงานเป็น "ติดตั้งแล้วชำระแล้ว"'+(st?'':' <span class="mu">(ตอนนี้: '+esc(o.jobSt||'ว่าง')+')</span>')+'</label>':'')+
@@ -555,7 +634,7 @@ function openRecv(btn,o){
       if(!d){toast('วันที่ต้องเป็น วัน/เดือน/ปี พ.ศ. เช่น 20/1/2570');return;}
       const g=id=>{const e=document.getElementById(id);return !!(e&&e.checked);};
       const amt=bal(o),ch=recvChanges(o,{date:d,pay:document.getElementById('rvPay').value,setSt:g('rvSt'),clearPst:g('rvPst')});
-      ch.forEach(([k,v])=>commit(o,k,v));closePop();toast('บันทึกรับยอดคงค้าง '+money(amt)+' บาทแล้ว');render();
+      ch.forEach(([k,v])=>commit(o,k,v));closePop();toast('บันทึกรับยอดคงค้าง '+money(amt)+' บาทแล้ว');rowSoon(o);
     });
   setTimeout(()=>{const e=document.getElementById('rvDate');if(e)e.focus();},30);
 }
@@ -578,7 +657,9 @@ function detailRows(o,qj,wos){
     ['ชื่อลูกค้า',o.name],['เบอร์โทร',o.tel],['ที่อยู่',o.addr],['เลขที่ใบจอง',o.bookNo],['ประเภทลูกค้า',o.custType],['ผู้รับงาน',o.taker],
     ['#','การเงิน'],
     ['ยอดที่ต้องชำระ (ก่อน VAT)',money(o.total)],['งาน VAT',o.isVat?'VAT 7%':'ไม่ VAT'],
+    ['เล่ม',BOOK_NM[o.isVat?'vat':'nov']],
     ...(o.isVat?[['VAT',money(vatAmt(o))+((o.vatMan!==''&&o.vatMan!=null)?' (แก้เอง)':'')],['ยอดรวม VAT',money(grand(o))]]:[]),
+    ...(o.isWht?[['หัก ณ ที่จ่าย','−'+money(whtAmt(o))+((o.whtMan!==''&&o.whtMan!=null)?' (แก้เอง)':' (3% ของยอดก่อน VAT)')]]:[]),
     ['มัดจำ',money(o.dep)],['วันที่รับมัดจำ',thd(o.depDate)],['ช่องทางการชำระเงิน',o.pay1],
     ['ยอดคงค้าง',money(bal(o))],['วันที่รับยอดคงค้าง',thd(o.bal2Date)],['ช่องทางการชำระเงิน2',o.pay2],
     ['สถานะงานการชำระ',pst(o)+(o.pstMan?' (พิมพ์เอง)':'')],
@@ -628,9 +709,15 @@ function openAdd(){
   f('aPay1').innerHTML='<option></option>'+PAY.map(x=>'<option>'+esc(x)+'</option>').join('');
   f('takerList').innerHTML=[...new Set(ROWS.map(o=>o.taker).filter(Boolean))].map(x=>'<option value="'+esc(x)+'">').join('');
   ['aInst','aName','aTel','aAddr','aNo','aTotal','aDep','aDepDate','aTaker'].forEach(i=>f(i).value='');
-  f('aOpen').value=thd(todayYmd());f('aQ').style.display='none';f('aQs').value='';f('aVat').value=S.vat==='vat'?'1':'';f('aMsg').textContent='';
+  f('aOpen').value=thd(todayYmd());f('aQ').style.display='none';f('aQs').value='';f('aVat').value=S.vat==='vat'?'1':'';f('aWht').value='';f('aMsg').textContent='';addCalc();
   document.getElementById('addDlg').showModal();setTimeout(()=>f('aName').focus(),50);
 }
+// บรรทัดสรุปใต้ฟอร์ม: ลงเล่มไหน · ยอดที่จะต้องรับ
+function addCalc(){
+  const g=id=>document.getElementById(id).value,o={total:parseNum(g('aTotal'))||0,dep:parseNum(g('aDep'))||0,isVat:!!g('aVat'),isWht:!!g('aWht'),vatMan:'',whtMan:''};
+  document.getElementById('aCalc').textContent='ลง '+BOOK_NM[o.isVat?'vat':'nov']+(o.total?' · ยอด '+money(o.total)+(o.isVat?' + VAT '+money(vatAmt(o)):'')+(o.isWht?' − หัก ณ ที่จ่าย '+money(whtAmt(o)):'')+(o.dep?' − มัดจำ '+money(o.dep):'')+' = คงค้าง '+money(bal(o)):'');
+}
+document.getElementById('addForm').addEventListener('input',addCalc);
 document.getElementById('addForm').addEventListener('submit',async e=>{
   e.preventDefault();
   const f=id=>document.getElementById(id).value,msg=document.getElementById('aMsg');
@@ -639,7 +726,7 @@ document.getElementById('addForm').addEventListener('submit',async e=>{
   const total=parseNum(f('aTotal')),dep=parseNum(f('aDep'));
   if(total===null||dep===null){msg.textContent='⚠ ยอดเงินต้องเป็นตัวเลข';return;}
   if(!f('aName').trim()){msg.textContent='⚠ กรอกชื่อลูกค้า';return;}
-  const row=Object.assign(d,{name:f('aName').trim(),tel:f('aTel').trim(),addr:f('aAddr').trim(),bookNo:f('aNo').trim(),custType:f('aType'),total:total||0,isVat:!!f('aVat'),vatMan:'',dep:dep||0,pay1:f('aPay1'),taker:f('aTaker').trim(),jobSt:'รอปริ้นท์ใบจอง',bal2Date:'',pay2:'',pstMan:'',woMan:'',sqmMan:'',doneDate:''});
+  const row=Object.assign(d,{name:f('aName').trim(),tel:f('aTel').trim(),addr:f('aAddr').trim(),bookNo:f('aNo').trim(),custType:f('aType'),total:total||0,isVat:!!f('aVat'),vatMan:'',isWht:!!f('aWht'),whtMan:'',dep:dep||0,pay1:f('aPay1'),taker:f('aTaker').trim(),jobSt:'รอปริ้นท์ใบจอง',bal2Date:'',pay2:'',pstMan:'',woMan:'',sqmMan:'',doneDate:''});
   if(row.bookNo&&ROWS.some(o=>!o.deletedAt&&normRef(o.bookNo)===normRef(row.bookNo))){msg.textContent='⚠ เลขที่ใบจองนี้มีอยู่แล้ว — กดบันทึกอีกครั้งถ้าตั้งใจซ้ำ';if(!e.submitter||e.submitter.dataset.dupOk!=='1'){document.getElementById('aSave').dataset.dupOk='1';return;}}
   const btn=document.getElementById('aSave');btn.disabled=true;msg.textContent='กำลังบันทึก…';
   let r;try{r=await call({action:'pk_ledgerAdd',row});}catch(err){r={ok:false,error:'เชื่อมต่อไม่ได้'};}
@@ -647,7 +734,8 @@ document.getElementById('addForm').addEventListener('submit',async e=>{
   if(!r||!r.ok){msg.textContent='⚠ '+((r&&r.error)||'บันทึกไม่สำเร็จ');return;}
   ROWS.push(r.row);document.getElementById('addDlg').close();
   const y=yearOf(r.row);if(y&&y!==S.year){setYear(y);if(YEARS.indexOf(y)<0)YEARS.push(y);fillYears();}
-  toast('เพิ่มใบจอง '+(r.row.bookNo||r.row.name)+' แล้ว');S.trash=false;render();
+  S.trash=false;S.carry=false;if(!inBook(r.row))setBook(r.row.isVat?'vat':'nov');
+  toast('เพิ่มใบจอง '+(r.row.bookNo||r.row.name)+' ลง '+BOOK_NM[r.row.isVat?'vat':'nov']+' แล้ว');render();reveal(r.row);
 });
 
 // ═══════════ [SALES รอบ 2] วางจาก Excel ═══════════
@@ -694,43 +782,85 @@ function parsePaste(text,wos,exist){
     const dt=(x,lab)=>{const v=pasteDate(g(x));if(v===null){err.push(lab+' "'+g(x)+'" ไม่ใช่วันที่ (ใช้ วัน/เดือน/ปี)');return '';}return v;};
     const mn=(x,lab)=>{const v=pasteMoney(g(x));if(v===null){err.push(lab+' "'+g(x)+'" ไม่ใช่ตัวเลข');return 0;}return v;};
     const o={openDate:dt('A','วันที่เปิดใบจอง'),instDate:dt('B','วันที่นัดติดตั้ง'),name:g('C'),tel:g('D'),addr:g('E'),bookNo:g('F'),custType:g('G'),
-      total:mn('H','ยอดที่ต้องชำระ'),isVat:false,vatMan:'',dep:mn('J','มัดจำ'),depDate:dt('K','วันที่รับมัดจำ'),pay1:g('L'),bal2Date:dt('N','วันที่รับยอดคงค้าง'),
+      total:mn('H','ยอดที่ต้องชำระ'),isVat:false,vatMan:'',isWht:false,whtMan:'',dep:mn('J','มัดจำ'),depDate:dt('K','วันที่รับมัดจำ'),pay1:g('L'),bal2Date:dt('N','วันที่รับยอดคงค้าง'),
       pay2:g('O'),taker:g('P'),pstMan:'',jobSt:g('R'),woMan:'',sqmMan:'',doneDate:dt('U','วันที่จบงาน')};
     const vi=pasteMoney(g('I'));
     if(vi===null)err.push('VAT "'+g('I')+'" ไม่ใช่ตัวเลข');
     else if(vi>0){o.isVat=true;if(Math.abs(vi-r2(o.total*VAT_RATE))>=0.005)o.vatMan=vi;}
+    // [LDGWHT] คงค้างในไฟล์น้อยกว่าที่คำนวณ = 3% ของยอดก่อน VAT พอดี (±0.50) → ติ๊กหัก ณ ที่จ่ายให้ · บอกในข้อสังเกตทุกแถว
+    const mv=pasteMoney(g('M')),gap=g('M')&&mv!==null?r2(bal(o)-mv):0,w3=r2(o.total*WHT_RATE);
+    if(gap>0&&o.total>=1000&&Math.abs(gap-w3)<=0.5){o.isWht=true;if(Math.abs(gap-w3)>=0.005)o.whtMan=gap;warn.push('ติ๊ก "หัก ณ ที่จ่าย" '+money(gap)+' ให้ (คงค้างในไฟล์ขาดไป 3% พอดี)');}
     const q=g('Q');if(q&&q!==autoPst(o))o.pstMan=q;
     const w=g('S');if(w&&w!==woLink(o,wos).v)o.woMan=w;
     const t=g('T'),a=sqmOf(o,wos).v;if(t&&!(a!==''&&isFinite(+t)&&Math.abs(+t-(+a))<0.005))o.sqmMan=t;
-    const mv=pasteMoney(g('M'));if(g('M')&&mv!==null&&Math.abs(mv-bal(o))>1)warn.push('ยอดคงค้างในไฟล์ '+money(mv)+' ≠ ที่คำนวณ '+money(bal(o))+' (ระบบใช้ค่าคำนวณ)');
+    if(g('M')&&mv!==null&&Math.abs(mv-bal(o))>1)warn.push('ยอดคงค้างในไฟล์ '+money(mv)+' ≠ ที่คำนวณ '+money(bal(o))+' (ระบบใช้ค่าคำนวณ)');
     if(!o.name&&!o.bookNo)err.push('ไม่มีชื่อลูกค้าและเลขที่ใบจอง');
     const k=normRef(o.bookNo);if(k){if(ex[k])warn.push('เลขที่ใบจองนี้มีในสมุดแล้ว');if(seen[k])warn.push('เลขที่ใบจองซ้ำในที่วาง');seen[k]=1;}
     return {o,err,warn,line:hi+2+ri};
   })};
 }
+// ยอดรวมของที่วาง (เทียบกับสรุปในไฟล์ Excel ก่อนกดเพิ่ม) · pure → เทส
+function pasteSum(objs){
+  const z=()=>({n:0,total:0}),add=(g,v)=>{g.n++;g.total=r2(g.total+(+v||0));},t={nov:z(),vat:z(),vatAmt:0,cancel:z(),wht:z(),open:z(),years:{}};
+  objs.forEach(o=>{
+    if(o.jobSt==='ยกเลิก'){add(t.cancel,o.total);return;}
+    add(o.isVat?t.vat:t.nov,o.total);t.vatAmt=r2(t.vatAmt+vatAmt(o));if(o.isWht)add(t.wht,whtAmt(o));if(canRecv(o))add(t.open,bal(o));
+    const y=yearOf(o)||'ไม่มีวันที่';add(t.years[y]||(t.years[y]=z()),o.total);
+  });
+  return t;
+}
+window.__SALES.pasteSum=pasteSum;
 window.__SALES.parsePaste=parsePaste;window.__SALES.pasteDate=pasteDate;window.__SALES.tsvRows=tsvRows;
-let _paste=null;
+let _paste=null,_batch='';
+const LASTP='pk_sales_lastpaste',lastPaste=()=>{try{return JSON.parse(localStorage.getItem(LASTP)||'null');}catch(e){return null;}};
 function openPaste(text){
   const d=document.getElementById('pasteDlg'),ta=document.getElementById('pTxt');
-  ta.value=text||'';d.showModal();pastePreview();if(!text)setTimeout(()=>ta.focus(),50);
+  ta.value=text||'';lastPasteBar();d.showModal();pastePreview();if(!text)setTimeout(()=>ta.focus(),50);
 }
 function pastePreview(){
   const r=parsePaste(document.getElementById('pTxt').value,WOS,ROWS),n=r.rows.length,bad=r.rows.filter(x=>x.err.length).length,wn=r.rows.filter(x=>x.warn.length).length;
-  _paste=r;const go=document.getElementById('pGo');
-  go.disabled=!n||bad>0||n>300;go.textContent=n?'เพิ่ม '+n+' ใบจอง':'เพิ่มใบจอง';
-  document.getElementById('pSum').innerHTML=!n?'':((r.header?'เจอหัวตาราง ✓ จับคอลัมน์ตามชื่อหัว':'ไม่เจอหัวตาราง → ใช้ลำดับคอลัมน์ A–U')+' · '+n+' แถว'+(bad?' · <b style="color:var(--rd)">ผิด '+bad+' แถว (แก้ใน Excel แล้ววางใหม่)</b>':'')+(wn?' · <span class="amb">ข้อสังเกต '+wn+' แถว</span>':'')+(n>300?' · <b style="color:var(--rd)">เกิน 300 แถว แบ่งวางทีละชุด</b>':''));
+  _paste=r;_batch=Date.now().toString(36)+Math.floor(Math.random()*46656).toString(36);   // รหัสชุด: เน็ตหลุดแล้วกดซ้ำ = ไม่เพิ่มซ้ำ
+  const go=document.getElementById('pGo');
+  go.disabled=!n||bad>0||n>PASTE_MAX;go.textContent=n?'เพิ่ม '+n+' ใบจอง':'เพิ่มใบจอง';
+  document.getElementById('pSum').innerHTML=!n?'':((r.header?'เจอหัวตาราง ✓ จับคอลัมน์ตามชื่อหัว':'ไม่เจอหัวตาราง → ใช้ลำดับคอลัมน์ A–U')+' · '+n+' แถว'+(bad?' · <b style="color:var(--rd)">ผิด '+bad+' แถว (แก้ใน Excel แล้ววางใหม่)</b>':'')+(wn?' · <span class="amb">ข้อสังเกต '+wn+' แถว</span>':'')+(n>PASTE_MAX?' · <b style="color:var(--rd)">เกิน '+PASTE_MAX.toLocaleString()+' แถว แบ่งวางทีละชุด</b>':'')+pasteSumHtml(r.rows.map(x=>x.o)));
   document.getElementById('pPrev').innerHTML=!n?'':'<table><tr><th>แถว</th><th>วันเปิด</th><th>ชื่อลูกค้า</th><th>เลขที่ใบจอง</th><th>ยอด (ก่อน VAT)</th><th>VAT</th><th>มัดจำ</th><th>คงค้าง</th><th>สถานะงาน</th><th>ปัญหา</th></tr>'+
-    r.rows.slice(0,200).map(x=>'<tr class="'+(x.err.length?'bad':x.warn.length?'warn':'')+'"><td>'+x.line+'</td><td>'+esc(thd(x.o.openDate))+'</td><td>'+esc(x.o.name)+'</td><td>'+esc(x.o.bookNo)+'</td><td>'+money(x.o.total)+'</td><td>'+(x.o.isVat?money(vatAmt(x.o)):'-')+'</td><td>'+money(x.o.dep)+'</td><td>'+money(bal(x.o))+'</td><td>'+esc(x.o.jobSt)+'</td><td style="white-space:normal">'+esc(x.err.concat(x.warn).join(' · '))+'</td></tr>').join('')+'</table>'+(n>200?'<p class="note">แสดง 200 แถวแรก</p>':'');
+    r.rows.slice().sort((a,b)=>(b.err.length>0)-(a.err.length>0)||(b.warn.length>0)-(a.warn.length>0)||a.line-b.line).slice(0,200).map(x=>'<tr class="'+(x.err.length?'bad':x.warn.length?'warn':'')+'"><td>'+x.line+'</td><td>'+esc(thd(x.o.openDate))+'</td><td>'+esc(x.o.name)+'</td><td>'+esc(x.o.bookNo)+'</td><td>'+money(x.o.total)+'</td><td>'+(x.o.isVat?money(vatAmt(x.o)):'-')+'</td><td>'+money(x.o.dep)+'</td><td>'+money(bal(x.o))+'</td><td>'+esc(x.o.jobSt)+'</td><td style="white-space:normal">'+esc(x.err.concat(x.warn).join(' · '))+'</td></tr>').join('')+'</table>'+(n>200?'<p class="note">แสดง 200 แถว (แถวที่ผิด/มีข้อสังเกตขึ้นก่อน)</p>':'');
+}
+function pasteSumHtml(objs){
+  const t=pasteSum(objs),li=(a,b)=>'<tr><td>'+a+'</td><td>'+b.n.toLocaleString()+' ใบ</td><td>'+money(b.total)+'</td></tr>',ys=Object.keys(t.years);
+  return '<table class="gt" style="max-width:560px;margin-top:6px;color:var(--tx)"><tr><th>ตรวจกับไฟล์ก่อนกดเพิ่ม</th><th></th><th>บาท</th></tr>'+li('ยอดขายเข้า 📗 เล่มปกติ',t.nov)+li('ยอดขายเข้า 📘 เล่ม VAT (ก่อน VAT · VAT '+money(t.vatAmt)+')',t.vat)+
+    (ys.length>1?ys.map(y=>li('&nbsp;&nbsp;– เปิดใบปี '+esc(y),t.years[y])).join(''):'')+(t.cancel.n?li('ยกเลิก (ไม่นับเป็นยอดขาย)',t.cancel):'')+(t.wht.n?li('หัก ณ ที่จ่าย',t.wht):'')+li('ยังไม่ได้รับยอดคงค้าง',t.open)+'</table>';
+}
+// ชุดที่วางล่าสุดจากเครื่องนี้ → ย้ายทั้งชุดลงถังขยะได้ (นำเข้าผิดไฟล์) · ใบที่แก้หลังวางแล้ว ระบบไม่แตะ
+let _undoAsk=0;
+function lastPasteBar(){
+  const l=lastPaste(),e=document.getElementById('pLast');_undoAsk=0;
+  e.innerHTML=l?'วางล่าสุด '+esc(l.at)+' · '+l.n.toLocaleString()+' ใบ <button class="btn" type="button" id="pUndo" style="min-height:30px;padding:2px 10px;color:var(--rd)">ย้ายทั้งชุดไปถังขยะ</button>':'';
+}
+async function undoPaste(){
+  const l=lastPaste(),b=document.getElementById('pUndo');if(!l||!b)return;
+  if(Q.length){toast('รอบันทึกให้เสร็จก่อน');return;}
+  if(Date.now()-_undoAsk>5000){_undoAsk=Date.now();b.textContent='กดอีกครั้งเพื่อย้าย '+l.n.toLocaleString()+' ใบไปถังขยะ';return;}
+  b.disabled=true;b.textContent='กำลังย้าย…';
+  let r;try{r=await call({action:'pk_ledgerDelete',batch:l.batch});}catch(e){r={ok:false,error:'เชื่อมต่อไม่ได้'};}
+  if(!r||!r.ok){toast('⚠ '+((r&&r.error)||'ไม่สำเร็จ'));lastPasteBar();return;}
+  const ids=new Set(r.ids);ROWS.forEach(o=>{if(ids.has(o.id))o.deletedAt=r.deletedAt;});
+  try{localStorage.removeItem(LASTP);}catch(e){}
+  document.getElementById('pasteDlg').close();toast('ย้าย '+r.ids.length+' ใบไปถังขยะแล้ว'+(r.kept?' · เว้น '+r.kept+' ใบที่แก้หลังวาง':''));render();
 }
 async function pasteGo(){
   if(!_paste||!_paste.rows.length)return;
   const btn=document.getElementById('pGo');btn.disabled=true;btn.textContent='กำลังเพิ่ม…';
-  let r;try{r=await call({action:'pk_ledgerAddMany',rows:_paste.rows.map(x=>x.o)});}catch(e){r={ok:false,error:'เชื่อมต่อไม่ได้'};}
-  if(!r||!r.ok){toast('⚠ '+((r&&r.error)||'เพิ่มไม่สำเร็จ'));pastePreview();return;}
-  r.rows.forEach(o=>ROWS.push(o));document.getElementById('pasteDlg').close();
+  let r;try{r=await call({action:'pk_ledgerAddMany',batch:_batch,rows:_paste.rows.map(x=>x.o)});}catch(e){r={ok:false,net:true,error:'เชื่อมต่อไม่ได้ — กด "เพิ่ม" ซ้ำได้ ระบบไม่เพิ่มซ้ำชุดเดิม'};}
+  if(!r||!r.ok){toast('⚠ '+((r&&r.error)||'เพิ่มไม่สำเร็จ'));if(r&&r.net){btn.disabled=false;btn.textContent='เพิ่มอีกครั้ง';}else pastePreview();return;}
+  const have=new Set(ROWS.map(o=>o.id));r.rows.forEach(o=>{if(!have.has(o.id))ROWS.push(o);});
+  try{const d=new Date();localStorage.setItem(LASTP,JSON.stringify({batch:r.batch,n:r.rows.length,at:thd(todayYmd())+' '+pad(d.getHours())+':'+pad(d.getMinutes())}));}catch(e){}
+  document.getElementById('pasteDlg').close();
   const ys=[...new Set(r.rows.map(yearOf).filter(Boolean))];ys.forEach(y=>{if(YEARS.indexOf(y)<0)YEARS.push(y);});
   if(ys.length&&ys.indexOf(S.year)<0){setYear(Math.max.apply(null,ys));}
-  fillYears();S.trash=false;toast('เพิ่ม '+r.rows.length+' ใบจองแล้ว');render();
+  const nv=r.rows.filter(o=>o.isVat).length,nn=r.rows.length-nv;
+  fillYears();S.trash=false;S.carry=false;if(nn&&nv)setBook('all');else setBook(nv?'vat':'nov');
+  toast('เพิ่ม '+r.rows.length+' ใบจองแล้ว (📗 '+nn+' · 📘 '+nv+')');render();
 }
 
 // ═══════════ [SALES รอบ 2] สรุปตามกลุ่ม (ผู้รับงาน / ประเภทลูกค้า / ช่องทาง) ═══════════
@@ -860,10 +990,10 @@ function expPlan(){
   let base=all?ROWS.filter(o=>!o.deletedAt&&yearOf(o)===y):filtered(true);
   base=base.slice().sort((a,b)=>String(a.openDate||'9').localeCompare(String(b.openDate||'9'))||(a.createdAt-b.createdAt));
   if(kind!=='all')base=base.filter(o=>(kind==='vat')===!!o.isVat);
-  const nm='ยอดขายประจำปี '+y;
+  const cr=S.carry&&!all,nm=cr?'ค้างจากปีก่อน '+y:'ยอดขายประจำปี '+y;   // ใบปีก่อน: ไม่แนบสรุปรายเดือน (สูตรนับตามปีของสมุด)
   const sheets=two?[[nm+' ไม่ VAT',base.filter(o=>!o.isVat)],[nm+' VAT',base.filter(o=>o.isVat)]]:[[nm+(kind==='vat'?' VAT':kind==='nov'?' ไม่ VAT':''),base]];
   const file='ยอดขาย-สถานะงาน '+y+(kind==='vat'?' VAT':kind==='nov'?' ไม่VAT':'')+(all?'':' (กรอง)')+'.xlsx';
-  return {sheets,file,y,sum:document.getElementById('xSum').checked,count:base.length};
+  return {sheets,file,y,sum:document.getElementById('xSum').checked&&!cr,count:base.length};
 }
 function expInfo(){
   const p=expPlan(),kind=document.querySelector('input[name=kind]:checked').value;
@@ -904,29 +1034,33 @@ function shell(){
    '<h1 id="title">สมุดยอดขาย</h1><p class="sub">เฉพาะผู้จัดการ · แก้ในช่องได้เหมือน Excel · บันทึกเบื้องหลังทีละช่อง · ทุกการแก้เก็บประวัติ</p>'+
    '<div class="kpis" id="kpis"></div>'+
    '<div class="bar"><select id="year" aria-label="ปี"></select>'+
-   '<div class="seg" id="vatSeg"><button data-v="all" class="on">ทั้งหมด<span class="n" id="nAll"></span></button><button data-v="nov">ไม่ VAT<span class="n" id="nNov"></span></button><button data-v="vat">VAT<span class="n" id="nVat"></span></button></div>'+
+   '<div class="seg" id="vatSeg" role="group" aria-label="เลือกเล่ม">'+BOOKS.map(([k,t])=>'<button data-v="'+k+'">'+t+'<span class="n" id="n'+{nov:'Nov',vat:'Vat',all:'All'}[k]+'"></span></button>').join('')+'</div>'+
    '<select id="mon" aria-label="เดือน"><option value="-1">ทุกเดือน</option>'+MON.map((m,i)=>'<option value="'+i+'">'+m+'</option>').join('')+'</select>'+
    '<input type="search" id="q" placeholder="ค้นชื่อ เบอร์ เลขใบจอง ที่อยู่ ใบผลิต">'+
+   '<button class="btn" id="carryBtn" style="display:none" title="ใบจองปีก่อนที่ยังไม่ได้รับยอดคงค้าง (ไม่นับเป็นยอดขายปีนี้)"></button><button class="btn" id="sortBtn" title="สลับลำดับตามวันที่เปิดใบจอง"></button>'+
    '<span class="sp"></span><button class="btn" id="wrapBtn" title="ช่องที่ยาว (ที่อยู่ ชื่อ ฯลฯ) ขึ้นบรรทัดใหม่ เห็นครบทุกแถว">แสดงข้อความเต็ม</button><button class="btn" id="reload" title="โหลดใหม่">↻</button><button class="btn" id="trashBtn">ถังขยะ</button><button class="btn" id="pasteBtn" title="วางหลายแถวจาก Excel">วางจาก Excel</button><button class="btn" id="addBtn">＋ เพิ่มใบจอง</button><button class="btn p" id="expBtn">Export Excel</button></div>'+
    '<div class="fl" id="fl"></div>'+
    '<div class="grid" id="grid"><table class="t" id="tb"><thead></thead><tbody></tbody><tfoot></tfoot></table></div>'+
-   '<p class="note">แตะเลขแถว (#) = ดูรายละเอียดใบจองแบบเต็ม · คลิกช่องเพื่อแก้ ·ลูกศร/Tab/Enter เลื่อนช่อง · ช่องสีส้ม = ระบบคิดให้ (VAT 7%, ยอดรวม, คงค้าง, สถานะการชำระ, ใบผลิต, ตร.ม.) พิมพ์ทับได้ (✎ แก้เอง · ↺ กลับเป็นอัตโนมัติ) · ▾ = กรอง · ชื่อลูกค้าเปลี่ยนสีตามสถานะงานเหมือน Excel · เลขแถวแดง = ติดตั้งแล้วยังค้างชำระ · ส้ม = กำลังบันทึก</p>'+
-   '<div class="cols"><div class="card"><h2>ยอดขายรายเดือน (ก่อน VAT · ตามวันเปิดใบจอง)</h2><div class="leg"><span><i style="background:var(--acc)"></i>ไม่ VAT</span><span><i style="background:var(--blu)"></i>VAT</span></div><div id="mon12"></div></div>'+
+   '<p class="note">แตะเลขแถว (#) = ดูรายละเอียดใบจองแบบเต็ม · คลิกช่องเพื่อแก้ ·ลูกศร/Tab/Enter เลื่อนช่อง · ช่องสีส้ม = ระบบคิดให้ (VAT 7%, หัก ณ ที่จ่าย 3%, ยอดรวม, คงค้าง, สถานะการชำระ, ใบผลิต, ตร.ม.) พิมพ์ทับได้ (✎ แก้เอง · ↺ กลับเป็นอัตโนมัติ) · ▾ = กรอง · ชื่อลูกค้าเปลี่ยนสีตามสถานะงานเหมือน Excel · เลขแถวแดง = ติดตั้งแล้วยังค้างชำระ · ส้ม = กำลังบันทึก</p>'+
+   '<div class="cols"><div class="card"><h2>ยอดขาย / เงินรับเข้า รายเดือน</h2><div class="leg"><span><i style="background:var(--acc)"></i>ไม่ VAT</span><span><i style="background:var(--blu)"></i>VAT</span></div><div class="mrow mu" style="font-size:12px"><span></span><span></span><span class="mv">ยอดขายก่อน VAT<br>(วันเปิดใบจอง)</span><span class="mv">เงินรับเข้า<br>(วันที่รับจริง)</span></div><div id="mon12"></div></div>'+
    '<div class="card"><h2>ค้างรับเงิน (ติดตั้งแล้ว)</h2><div class="due" id="due"></div></div></div>'+
    '<div class="card" style="margin-top:14px"><h2 style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">สรุปตาม <select id="grp"><option value="taker">ผู้รับงาน</option><option value="custType">ประเภทลูกค้า</option><option value="pay1">ช่องทางชำระมัดจำ</option></select><span class="mu" style="font-weight:400">ตามที่กรองอยู่ · ไม่นับใบยกเลิก</span></h2><div style="overflow-x:auto" id="grpOut"></div></div>';
   fillYears();
   document.getElementById('year').onchange=e=>{setYear(+e.target.value);load();};
-  document.getElementById('vatSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;S.vat=b.dataset.v;[...e.currentTarget.children].forEach(x=>x.classList.toggle('on',x===b));render();};
+  document.getElementById('vatSeg').onclick=e=>{const b=e.target.closest('button');if(!b)return;setBook(b.dataset.v);render();};
+  document.getElementById('carryBtn').onclick=()=>{S.carry=!S.carry;S.mon=-1;document.getElementById('mon').value='-1';render();};
+  const sl=()=>{document.getElementById('sortBtn').textContent=S.desc?'เรียง: ใหม่ → เก่า':'เรียง: เก่า → ใหม่';};sl();
+  document.getElementById('sortBtn').onclick=()=>{S.desc=!S.desc;try{localStorage.setItem('pk_sales_desc',S.desc?'1':'0');}catch(e){}sl();render();};
   document.getElementById('mon').onchange=e=>{S.mon=+e.target.value;render();};
   let qt=0;document.getElementById('q').oninput=e=>{clearTimeout(qt);qt=setTimeout(()=>{S.q=e.target.value.trim();render();},150);};
   document.getElementById('reload').onclick=()=>{if(Q.length){toast('รอบันทึกให้เสร็จก่อน');return;}load();};
-  document.getElementById('trashBtn').onclick=()=>{S.trash=!S.trash;render();};
+  document.getElementById('trashBtn').onclick=()=>{S.trash=!S.trash;S.carry=false;render();};
   document.getElementById('wrapBtn').onclick=()=>setWrap(!document.body.classList.contains('wrapall'));
   setWrap(_wrapSaved);
   document.getElementById('addBtn').onclick=openAdd;
   document.getElementById('pasteBtn').onclick=()=>openPaste('');
   document.getElementById('grp').onchange=()=>renderGroup(filtered());
-  document.getElementById('expBtn').onclick=()=>{if(Q.length){toast('รอบันทึกให้เสร็จก่อน แล้วค่อย Export');return;}expInfo();document.getElementById('expDlg').showModal();};
+  document.getElementById('expBtn').onclick=()=>{if(Q.length){toast('รอบันทึกให้เสร็จก่อน แล้วค่อย Export');return;}document.querySelector('input[name=kind][value='+S.vat+']').checked=true;expInfo();document.getElementById('expDlg').showModal();};
   document.getElementById('expDlg').addEventListener('change',expInfo);
   document.getElementById('xGo').onclick=doExport;
   bindGrid();
@@ -944,9 +1078,11 @@ async function load(){
 }
 let _yearPicked=false;
 try{_yearPicked=!!localStorage.getItem('pk_sales_year');}catch(e){}
-function setYear(y){S.year=y;_yearPicked=true;try{localStorage.setItem('pk_sales_year',y);}catch(e){}}
+function setBook(b){S.vat=b;try{localStorage.setItem('pk_sales_book',b);}catch(e){}}
+function setYear(y){S.year=y;S.carry=false;_yearPicked=true;try{localStorage.setItem('pk_sales_year',y);}catch(e){}}
 document.getElementById('pTxt').addEventListener('input',()=>{clearTimeout(window._pt);window._pt=setTimeout(pastePreview,200);});
 document.getElementById('pGo').addEventListener('click',pasteGo);
+document.getElementById('pLast').addEventListener('click',e=>{if(e.target.id==='pUndo')undoPaste();});
 document.getElementById('aQBtn').addEventListener('click',()=>{const b=document.getElementById('aQ');b.style.display=b.style.display==='none'?'block':'none';if(b.style.display==='block'){queueList();document.getElementById('aQs').focus();}});
 document.getElementById('aQs').addEventListener('input',queueList);
 document.getElementById('aQl').addEventListener('click',e=>{const b=e.target.closest('[data-qj]');if(!b)return;const j=QJ.find(x=>x.id===b.dataset.qj);if(j)fillFromQueue(j);});
