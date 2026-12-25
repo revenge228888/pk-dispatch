@@ -16,6 +16,7 @@
     สรุปรายเดือน "ยอดขาย" = ยอดก่อน VAT (เหมือนไฟล์เดิม)
   [LDGBOOK 25 ธ.ค. 2026] แยกเล่ม 📗 ปกติ / 📘 VAT (= ช่อง "งาน VAT" ของใบ · จำเล่มที่เปิดไว้) · ยอดบนจอทุกตัวตามเล่มที่เปิด
   [LDGCARRY] ROWS มีใบปีก่อนที่ยังค้างรับ/มีเงินเข้าปีนี้ด้วย → ห้ามรวมเป็นยอดขายของปี (ใช้ inYear/yearOf คัดเสมอ)
+  [LDGSLIP 25 ธ.ค. 2026 เจ้าของสั่ง] จับคู่สลิปโอนเงินตามยอด: ระบบ**แนะนำ** ผู้จัดการกดยืนยันเท่านั้น (⛔ ห้ามผูกเอง) · เก็บรหัสสลิปที่ slip1 (มัดจำ) / slip2 (คงค้าง) · ไม่แตะชีตสลิป
   [LDGFAST] ตารางวาดทีละ 150 แถว (เลื่อนลง = วาดต่อ) · แก้ช่อง = วาดใหม่เฉพาะแถวนั้น (rowSoon) · จับคู่ใบผลิต/คิวผ่านดัชนี (woIx/jobIx)
   Export: คอลัมน์ A–U ตามไฟล์ "ยอดขาย-สถานะงาน โครง.xlsx" · วันที่เป็นปี พ.ศ. (ไฟล์เดิมเก็บปี 2570 ตรง ๆ สูตร DATE(2570,..) จึงใช้ได้)
   ⚠ ไฟล์ CRLF + ไทย — แก้ด้วย Edit tool เท่านั้น
@@ -96,6 +97,7 @@ body.wrapall .t td{vertical-align:top}
 .card h2{font-size:17px;margin:0 0 8px}
 .t tr.more td{background:var(--surf2);padding:6px 10px}
 .mv.cash{color:var(--grn)}
+.slt td{vertical-align:top}.slt td.w{white-space:normal;min-width:150px}.slt td.num{text-align:right;font-variant-numeric:tabular-nums}
 .mrow{display:grid;grid-template-columns:52px minmax(0,1fr) 110px 110px;gap:8px;align-items:center;font-size:13px;margin:3px 0}
 .mbar{display:flex;height:15px;border-radius:4px;overflow:hidden;background:var(--surf2)}
 .mbar i{display:block;height:100%}
@@ -188,6 +190,12 @@ body.embed .wrap{padding-top:8px}
   <div class="dh"><b id="detT">รายละเอียดใบจอง</b><span class="sp"></span><button class="btn" type="button" data-close>ปิด</button></div>
   <div class="db" id="detB"></div>
   <div class="df" id="detF"></div>
+</dialog>
+
+<dialog id="slipDlg" style="max-width:min(1100px,96vw)">
+  <div class="dh"><b>จับคู่สลิปโอนเงิน</b><span class="mu">ระบบแนะนำจากยอดและวันที่ · ผูกเมื่อกดยืนยันเท่านั้น · ไม่เปลี่ยนยอดเงิน</span><span class="sp"></span><button class="btn" type="button" data-close>ปิด</button></div>
+  <div class="db"><div class="seg" id="sTabs" role="group" aria-label="กลุ่มรายการ" style="flex-wrap:wrap"></div><div id="sBody"></div></div>
+  <div class="df"><button class="btn p" type="button" id="sGo" style="display:none" disabled></button></div>
 </dialog>
 
 <dialog id="expDlg">
@@ -296,6 +304,7 @@ const COLS=[
  {k:'wht',t:'หัก ณ ที่จ่าย',ty:'wht',f:1,app:1},
  {k:'dep',t:'มัดจำ',ty:'num',x:'J'},{k:'depDate',t:'วันที่รับมัดจำ',ty:'date',x:'K'},{k:'pay1',t:'ช่องทางการชำระเงิน',opts:PAY,f:1,x:'L'},
  {k:'bal',t:'ยอดคงค้าง',ty:'calc',x:'M'},{k:'bal2Date',t:'วันที่รับยอดคงค้าง',ty:'date',x:'N'},{k:'pay2',t:'ช่องทางการชำระเงิน2',opts:PAY,x:'O'},
+ {k:'slip',t:'สลิป',ty:'slip',f:1,app:1},
  {k:'taker',t:'ผู้รับงาน',f:1,x:'P'},{k:'pst',t:'สถานะงานการชำระ',ty:'pst',f:1,x:'Q',xt:'สถานะงานการขำระ'},{k:'jobSt',t:'สถานะงาน /เอกสาร',opts:JOB,f:1,x:'R'},
  {k:'wo',t:'เลขที่ใบผลิต',ty:'wo',x:'S'},{k:'sqm',t:'ตร.ม.',ty:'sqm',x:'T'},{k:'doneDate',t:'วันที่จบงาน',ty:'date',x:'U'}];
 const XCOLS=COLS.filter(c=>c.x);
@@ -304,7 +313,7 @@ const FIELD_OF={vatAmt:'vatMan',pst:'pstMan',wo:'woMan',sqm:'sqmMan'};
 
 // ═══════════ สถานะ ═══════════
 const U=(()=>{try{return JSON.parse(localStorage.getItem('pk_user')||'null');}catch(e){return null;}})();
-let ROWS=[],WOS=[],YEARS=[],QJ=[];
+let ROWS=[],WOS=[],YEARS=[],QJ=[],USED=[],SLIPS=null;   // USED = รหัสสลิปที่ผูกแล้วทุกปี · SLIPS = โหลดเมื่อเปิดจับคู่/ดูสลิป
 const instEff=o=>o.instDate||autoInst(o,QJ,WOS),doneEff=o=>o.doneDate||autoDone(o,QJ,WOS);   // ค่าที่พิมพ์ชนะ · ว่าง = จากคิว
 const S={year:new Date().getFullYear()+543,vat:'nov',mon:-1,q:'',f:{},trash:false,carry:false,desc:false};
 try{const b=localStorage.getItem('pk_sales_book');if(BOOK_NM[b]!==undefined)S.vat=b;S.desc=localStorage.getItem('pk_sales_desc')==='1';}catch(e){}
@@ -333,13 +342,26 @@ async function fastList(year){   // [fast-read] worker ก่อน · พัง
   return call({action:'pk_ledgerList',year});
 }
 
+async function fastSlips(){   // [LDGSLIP] สลิปทั้งหมด: worker ก่อน · พัง → GAS
+  try{
+    const r=await fetch(API.replace(/\/api$/,'/slip-list'),{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({username:U.username,token:U.token})});
+    const d=await r.json();if(d&&d.ok&&Array.isArray(d.slips))return d;
+    console.warn('[sales] /slip-list ไม่ ok → GAS',d&&d.error);
+  }catch(e){console.warn('[sales] /slip-list error → GAS',e&&e.message);}
+  return call({action:'pk_slipList'});
+}
+
 // ═══════════ บันทึกเบื้องหลัง (ทีละช่อง เรียงคิว) ═══════════
 const Q=[];let qRun=false,qErr=null;
 function enqueue(id,field,value,old){Q.push({id,field,value,old});pump();dockRender();}
 async function pump(){
   if(qRun||qErr||!Q.length)return;qRun=true;
   const op=Q[0];
-  let res;try{res=await call({action:'pk_ledgerSet',id:op.id,field:op.field,value:op.value,old:op.old});}catch(e){res={ok:false,error:'เชื่อมต่อไม่ได้ — '+(e&&e.message||e)};}
+  let res;
+  if(op.link){   // [LDGSLIP] ผูกสลิปหลังบันทึกรับเงิน (ต้องรอวันที่/ช่องทางเข้าชีตก่อน)
+    try{res=await call({action:'pk_ledgerSlipLink',items:[{id:op.id,field:op.field,slip:op.value}]});}catch(e){res={ok:false,error:'เชื่อมต่อไม่ได้'};}
+    if(res&&res.ok){applyLinks(res);if(res.skipped.length)toast('⚠ รับเงินบันทึกแล้ว แต่ผูกสลิปไม่ได้: '+res.skipped[0].error);}
+  }else try{res=await call({action:'pk_ledgerSet',id:op.id,field:op.field,value:op.value,old:op.old});}catch(e){res={ok:false,error:'เชื่อมต่อไม่ได้ — '+(e&&e.message||e)};}
   qRun=false;
   const row=ROWS.find(o=>o.id===op.id);
   if(res&&res.ok){
@@ -363,7 +385,7 @@ function dockRender(){
 }
 document.getElementById('dock').addEventListener('click',e=>{
   if(e.target.id==='qRetry'){qErr=null;dockRender();pump();}
-  if(e.target.id==='qDrop'&&qErr){const op=Q.shift(),row=ROWS.find(o=>o.id===op.id);if(row)row[op.field]=op.old;qErr=null;toast('ทิ้งการแก้ช่องนั้นแล้ว (กลับเป็นค่าเดิม)');if(row)rowSoon(row);dockRender();pump();}
+  if(e.target.id==='qDrop'&&qErr){const op=Q.shift(),row=ROWS.find(o=>o.id===op.id);if(row&&!op.link)row[op.field]=op.old;qErr=null;toast('ทิ้งการแก้ช่องนั้นแล้ว (กลับเป็นค่าเดิม)');if(row)rowSoon(row);dockRender();pump();}
 });
 window.addEventListener('beforeunload',e=>{if(Q.length){e.preventDefault();e.returnValue='';}});
 
@@ -371,6 +393,7 @@ window.addEventListener('beforeunload',e=>{if(Q.length){e.preventDefault();e.ret
 const val=(o,c)=>{
   if(c.k==='isVat')return o.isVat?'VAT':'ไม่ VAT';
   if(c.k==='wht')return o.isWht?'หัก ณ ที่จ่าย':'ไม่หัก';
+  if(c.k==='slip')return slipSt(o);
   if(c.k==='pst')return pst(o);
   if(c.k==='wo')return woLink(o,WOS).v||'(ยังไม่ผูก)';
   return o[c.k]==null?'':String(o[c.k]);
@@ -405,6 +428,10 @@ function cell(o,c){
     const man=o.isWht&&o.whtMan!==''&&o.whtMan!=null;
     return '<td class="num'+(o.isWht&&!man?' calc':'')+'"><div class="c"><label style="float:left;margin-right:8px"'+(o.isWht?'':' class="mu"')+'><input type="checkbox" data-id="'+id+'" data-f="isWht" '+(o.isWht?'checked':'')+(S.trash?' disabled':'')+' aria-label="หัก ณ ที่จ่าย 3%">'+(o.isWht?'':' หัก 3%')+'</label>'+
       (o.isWht?'<span contenteditable="'+ed+'" data-id="'+id+'" data-f="whtMan" data-ty="numopt">'+money(whtAmt(o))+'</span>'+(man?'<span class="man" title="แก้เอง">✎</span><button class="rst" data-rst="whtMan" data-id="'+id+'" title="กลับเป็น 3%">↺</button>':''):'')+'</div></td>';
+  }
+  if(c.k==='slip'){
+    const one=(f,lab)=>o[f]?'<button class="rst" data-slip="'+f+'" data-id="'+id+'" title="ดูสลิป '+lab+'" style="color:var(--grn)">📎 '+lab+'</button>':'',s=slipSt(o);
+    return '<td><div class="c">'+one('slip1','มัดจำ')+one('slip2','คงค้าง')+(s==='ยังไม่ผูกสลิป'?'<span class="mu">ยังไม่ผูก</span>':s==='ผูกบางส่วน'?' <span class="mu">อีกยอดยังไม่ผูก</span>':'')+'</div></td>';
   }
   if(c.k==='grand')return '<td class="num calc"><div class="c">'+money(grand(o))+'</div></td>';
   if(c.k==='bal')return '<td class="num calc"><div class="c">'+money(bal(o))+'</div></td>';
@@ -585,7 +612,7 @@ function openPop(anchor,html,onClick){
 }
 document.addEventListener('click',async e=>{
   const t=e.target;
-  if(pop&&!t.closest('.pop')&&!t.closest('[data-flt]')&&!t.closest('[data-pickwo]')&&!t.closest('[data-recv]'))closePop();
+  if(pop&&!t.closest('.pop')&&!t.closest('[data-flt]')&&!t.closest('[data-pickwo]')&&!t.closest('[data-recv]')&&!t.closest('[data-slip]')&&!t.closest('[data-srecv]'))closePop();
   const fb=t.closest('[data-flt]');
   if(fb){
     const k=fb.dataset.flt,c=COLS.find(x=>x.k===k),base=baseList(),cnt={};
@@ -604,6 +631,7 @@ document.addEventListener('click',async e=>{
   }
   const rs=t.closest('[data-rst]');if(rs){const o=rowOf(rs.dataset.id);if(o){commit(o,rs.dataset.rst,'');toast('กลับเป็นค่าอัตโนมัติแล้ว');rowSoon(o);}return;}
   if(t.dataset.clr){if(t.dataset.clr==='*')S.f={};else delete S.f[t.dataset.clr];render();return;}
+  const sv=t.closest('[data-slip]');if(sv){const o=rowOf(sv.dataset.id);if(o)viewSlip(sv,o,sv.dataset.slip);return;}
   const rv=t.closest('[data-recv]');if(rv){const o=rowOf(rv.dataset.recv);if(o)openRecv(rv,o);return;}
   const dt=t.closest('[data-det]');if(dt){const o=rowOf(dt.dataset.det);if(o)openDetail(o);return;}
   const del=t.closest('[data-del]');if(del){const o=rowOf(del.dataset.del);if(o)askDelete(o);return;}
@@ -620,10 +648,10 @@ function recvChanges(o,opt){
 }
 const canRecv=o=>!o.deletedAt&&o.jobSt!=='ยกเลิก'&&bal(o)>0&&!ymdOk(o.bal2Date);
 window.__SALES.recvChanges=recvChanges;window.__SALES.canRecv=canRecv;
-function openRecv(btn,o){
+function openRecv(btn,o,slip){   // slip = [LDGSLIP] เปิดจากสลิปที่ยอดตรงยอดคงค้าง → เติมวันที่โอนให้ + ผูกสลิปหลังบันทึก
   const pay=o.pay2||o.pay1||'',st=o.jobSt==='ติดตั้งแล้วรอชำระ';
   openPop(btn,'<b>รับยอดคงค้าง · '+esc(o.bookNo||o.name||'')+'</b><div style="font-size:20px;font-weight:700;margin:4px 0 8px">'+money(bal(o))+' บาท</div>'+(o.isWht?'<div class="note" style="margin:-6px 0 8px">หักภาษี ณ ที่จ่าย '+money(whtAmt(o))+' แล้ว</div>':'')+
-    '<label style="display:grid;gap:3px">วันที่รับเงิน<input type="text" id="rvDate" value="'+esc(thd(todayYmd()))+'" placeholder="วัน/เดือน/ปี พ.ศ."></label>'+
+    '<label style="display:grid;gap:3px">วันที่รับเงิน<input type="text" id="rvDate" value="'+esc(thd(slip?slip.date:todayYmd()))+'" placeholder="วัน/เดือน/ปี พ.ศ."></label>'+(slip?'<div class="note">จากสลิป '+esc(thd(slip.date)+' '+(slip.time||''))+' · บันทึกแล้วผูกสลิปนี้ให้</div>':'')+
     '<label style="display:grid;gap:3px;margin-top:6px">ช่องทาง<select id="rvPay"><option></option>'+PAY.map(x=>'<option'+(x===pay?' selected':'')+'>'+esc(x)+'</option>').join('')+'</select></label>'+
     (o.jobSt!=='ติดตั้งแล้วชำระแล้ว'?'<label><input type="checkbox" id="rvSt"'+(st?' checked':'')+'> เปลี่ยนสถานะงานเป็น "ติดตั้งแล้วชำระแล้ว"'+(st?'':' <span class="mu">(ตอนนี้: '+esc(o.jobSt||'ว่าง')+')</span>')+'</label>':'')+
     (o.pstMan?'<label><input type="checkbox" id="rvPst" checked> ล้างสถานะที่พิมพ์เอง ("'+esc(o.pstMan)+'") → ระบบขึ้น "ชำระครบ"</label>':'')+
@@ -634,7 +662,7 @@ function openRecv(btn,o){
       if(!d){toast('วันที่ต้องเป็น วัน/เดือน/ปี พ.ศ. เช่น 20/1/2570');return;}
       const g=id=>{const e=document.getElementById(id);return !!(e&&e.checked);};
       const amt=bal(o),ch=recvChanges(o,{date:d,pay:document.getElementById('rvPay').value,setSt:g('rvSt'),clearPst:g('rvPst')});
-      ch.forEach(([k,v])=>commit(o,k,v));closePop();toast('บันทึกรับยอดคงค้าง '+money(amt)+' บาทแล้ว');rowSoon(o);
+      ch.forEach(([k,v])=>commit(o,k,v));if(slip&&!o.slip2)enqueueLink(o.id,'slip2',slip.id);closePop();toast('บันทึกรับยอดคงค้าง '+money(amt)+' บาทแล้ว');rowSoon(o);
     });
   setTimeout(()=>{const e=document.getElementById('rvDate');if(e)e.focus();},30);
 }
@@ -661,7 +689,7 @@ function detailRows(o,qj,wos){
     ...(o.isVat?[['VAT',money(vatAmt(o))+((o.vatMan!==''&&o.vatMan!=null)?' (แก้เอง)':'')],['ยอดรวม VAT',money(grand(o))]]:[]),
     ...(o.isWht?[['หัก ณ ที่จ่าย','−'+money(whtAmt(o))+((o.whtMan!==''&&o.whtMan!=null)?' (แก้เอง)':' (3% ของยอดก่อน VAT)')]]:[]),
     ['มัดจำ',money(o.dep)],['วันที่รับมัดจำ',thd(o.depDate)],['ช่องทางการชำระเงิน',o.pay1],
-    ['ยอดคงค้าง',money(bal(o))],['วันที่รับยอดคงค้าง',thd(o.bal2Date)],['ช่องทางการชำระเงิน2',o.pay2],
+    ['ยอดคงค้าง',money(bal(o))],['วันที่รับยอดคงค้าง',thd(o.bal2Date)],['ช่องทางการชำระเงิน2',o.pay2],['สลิปโอนเงิน',slipSt(o)+([o.slip1&&'มัดจำ',o.slip2&&'คงค้าง'].filter(Boolean).length?' (มี: '+[o.slip1&&'มัดจำ',o.slip2&&'คงค้าง'].filter(Boolean).join(', ')+')':'')],
     ['สถานะงานการชำระ',pst(o)+(o.pstMan?' (พิมพ์เอง)':'')],
     ['#','งาน'],
     ['สถานะงาน /เอกสาร',o.jobSt],['วันที่เปิดใบจอง',thd(o.openDate)],
@@ -699,7 +727,8 @@ async function doDelete(o,restore){
   toast(restore?'กำลังกู้คืน…':'กำลังย้ายไปถังขยะ…');
   let r;try{r=await call({action:'pk_ledgerDelete',id:o.id,restore});}catch(e){r={ok:false,error:'เชื่อมต่อไม่ได้'};}
   if(!r||!r.ok){toast('⚠ '+((r&&r.error)||'ไม่สำเร็จ'));return;}
-  Object.assign(o,r.row);toast(restore?'กู้คืนแล้ว':'ย้ายไปถังขยะแล้ว');render();
+  Object.assign(o,r.row);const sl=[o.slip1,o.slip2].filter(Boolean);USED=USED.filter(x=>!sl.includes(x));if(!o.deletedAt)USED.push(...sl);   // ถังขยะ = ปล่อยสลิป
+  toast(restore?'กู้คืนแล้ว':'ย้ายไปถังขยะแล้ว');render();
 }
 
 // ═══════════ เพิ่มใบจอง ═══════════
@@ -863,6 +892,97 @@ async function pasteGo(){
   toast('เพิ่ม '+r.rows.length+' ใบจองแล้ว (📗 '+nn+' · 📘 '+nv+')');render();
 }
 
+// ═══════════ [LDGSLIP 25 ธ.ค. 2026 เจ้าของสั่ง ก.] จับคู่สลิปโอนเงินกับยอดในสมุด ═══════════
+// ยอดที่ลงว่ารับแล้วของใบจอง (มัดจำ/คงค้าง) ที่จ่ายด้วยการโอน (ไม่ระบุช่องทาง = อาจโอน) · pure → เทส
+function paysOf(o){
+  if(o.deletedAt)return [];
+  const no=/เงินสด|บัตร/,out=[];
+  if(+o.dep>0&&ymdOk(o.depDate)&&!no.test(o.pay1||''))out.push({o,f:'slip1',lab:'มัดจำ',amt:r2(o.dep),date:o.depDate});
+  if(ymdOk(o.bal2Date)&&bal(o)>0&&!no.test(o.pay2||''))out.push({o,f:'slip2',lab:'คงค้าง',amt:bal(o),date:o.bal2Date});
+  return out;
+}
+function slipSt(o){const p=paysOf(o),n=p.filter(x=>o[x.f]).length;return !p.length?(o.slip1||o.slip2?'ผูกครบ':'ไม่มียอดโอน'):n===p.length?'ผูกครบ':n?'ผูกบางส่วน':'ยังไม่ผูกสลิป';}
+// แนะนำคู่ (pure · เทส) — clear: ยอด+วันเดียวกัน และเป็นคู่เดียวของกันและกันในช่วง ±1 วัน · choose: ยอดตรง ห่าง ≤3 วัน แต่กำกวม → คนเลือก
+//   recv: สลิปที่ไม่มียอดรับลงไว้ แต่ตรงยอดคงค้างของใบที่ยังไม่รับ · orphan: ไม่รู้ของใคร · noslip: ลงว่ารับโอนแล้ว ไม่เจอสลิป (นับตั้งแต่วันแรกที่มีสลิปในระบบ)
+//   ใบยกเลิกยังนับเป็นเจ้าของสลิปได้ (มัดจำเคยโอนจริง) — ตัดออก = สลิปของใบนั้นไปโผล่เป็น "คู่เดียว" ของคนอื่น
+function slipMatch(rows,slips,used,year){
+  const ce=String(year-543)+'-',U=new Set(used),ct=a=>Math.round(a*100),dn=d=>Date.parse(d+'T00:00:00Z')/864e5,near=(l,d,w)=>(l||[]).filter(x=>Math.abs(dn(x.date)-dn(d))<=w);
+  const free=(slips||[]).filter(s=>s.id&&!U.has(s.id)&&ymdOk(s.date)&&s.date.startsWith(ce)&&+s.amount>0),first=(slips||[]).filter(s=>ymdOk(s.date)).reduce((a,s)=>s.date<a?s.date:a,'9999');
+  const pays=[].concat(...rows.map(paysOf)).filter(p=>!p.o[p.f]&&p.date.startsWith(ce)),S=new Map(),P=new Map();
+  free.forEach(s=>ixAdd(S,ct(s.amount),s));pays.forEach(p=>ixAdd(P,ct(p.amt),p));
+  const clear=[],taken=new Set(),rest=[];
+  pays.forEach(p=>{const c=near(S.get(ct(p.amt)),p.date,1);if(c.length===1&&c[0].date===p.date&&near(P.get(ct(p.amt)),p.date,1).length===1){clear.push({p,s:c[0],note:noteHit(c[0],p.o)});taken.add(c[0].id);}else rest.push(p);});
+  const choose=[],noslip=[];
+  rest.forEach(p=>{const c=near(S.get(ct(p.amt)),p.date,3).filter(s=>!taken.has(s.id));if(c.length)choose.push({p,c:c.sort((a,b)=>Math.abs(dn(a.date)-dn(p.date))-Math.abs(dn(b.date)-dn(p.date)))});else if(p.date>=first&&p.o.jobSt!=='ยกเลิก')noslip.push(p);});
+  const seen=new Set([].concat(...choose.map(x=>x.c.map(s=>s.id)))),B=new Map(),recv=[],orphan=[];
+  rows.forEach(o=>{if(canRecv(o)&&!o.slip2)ixAdd(B,ct(bal(o)),o);});
+  free.forEach(s=>{if(taken.has(s.id)||seen.has(s.id))return;const c=(B.get(ct(s.amount))||[]).filter(o=>!ymdOk(o.openDate)||o.openDate<=s.date);if(c.length)recv.push({s,c});else orphan.push(s);});
+  const by=(a,b)=>a<b?-1:a>b?1:0;
+  clear.sort((a,b)=>by(a.p.date,b.p.date));choose.sort((a,b)=>by(a.p.date,b.p.date));noslip.sort((a,b)=>by(b.date,a.date));orphan.sort((a,b)=>by(b.date,a.date));recv.sort((a,b)=>by(b.s.date,a.s.date));
+  return {clear,choose,recv,orphan,noslip};
+}
+// โน้ตในสลิปมีชื่อลูกค้า/เลขใบจอง = หลักฐานเพิ่ม (โชว์ป้ายเฉย ๆ ไม่ใช้ตัดสิน)
+// สลิปที่ต้องเปิดดูก่อนผูก (โน้ตไม่ตรงชื่อ / คนละเล่ม) — ปุ่มเลือกทั้งหมดต้องข้าม
+function slipWarn(s,o){return s.book==='VAT'&&!o.isVat?'สลิปอยู่เล่ม VAT แต่ใบจองไม่ใช่':String(s.note||'').trim()&&!noteHit(s,o)?'โน้ตไม่ตรงชื่อ เช็กก่อน':'';}
+function noteHit(s,o){const n=x=>String(x||'').toLowerCase().replace(/คุณ|บริษัท|จำกัด|ร้าน|[\s().\-\/]/g,''),a=n(s.note),b=n(o.name),r=n(o.bookNo);return a.length>2&&((b.length>2&&(a.includes(b)||b.includes(a)))||(r.length>2&&a.includes(r)));}
+window.__SALES.slipMatch=slipMatch;window.__SALES.slipWarn=slipWarn;window.__SALES.slipSt=slipSt;window.__SALES.paysOf=paysOf;
+const SLP_MAX=200;let _sm=null,_stab='clear';
+const slipImg=s=>/^https:\/\//.test(s.imgUrl||'')?s.imgUrl:'';
+function enqueueLink(id,field,slip){Q.push({id,field,value:slip,link:true});pump();dockRender();}
+function applyLinks(res){
+  const has=new Set(USED);
+  res.linked.forEach(l=>{const o=rowOf(l.id);if(o){o[l.field]=l.slip;o.updatedAt=res.updatedAt;o.updatedBy=U.username;rowSoon(o);}if(!has.has(l.slip)){has.add(l.slip);USED.push(l.slip);}});
+}
+async function openSlips(){
+  if(Q.length){toast('รอบันทึกให้เสร็จก่อน');return;}
+  const d=document.getElementById('slipDlg'),b=document.getElementById('sBody');
+  document.getElementById('sTabs').innerHTML='';document.getElementById('sGo').style.display='none';b.innerHTML='<div class="empty">กำลังโหลดสลิป…</div>';if(!d.open)d.showModal();
+  const r=await fastSlips().catch(()=>null);
+  if(!r||!r.ok){b.innerHTML='<div class="empty">⚠ '+esc((r&&r.error)||'โหลดสลิปไม่ได้')+'</div>';return;}
+  SLIPS=r.slips;renderSlips();
+}
+function renderSlips(){
+  _sm=slipMatch(ROWS,SLIPS,USED,S.year);
+  const m=_sm,T=[['clear','คู่ชัดเจน'],['choose','ต้องเลือกเอง'],['recv','น่าจะเป็นยอดคงค้าง'],['orphan','สลิปยังไม่รู้ว่าของใคร'],['noslip','ลงรับโอนแล้ว ไม่เจอสลิป']];
+  document.getElementById('sTabs').innerHTML=T.map(([k,t])=>'<button type="button" data-st="'+k+'" class="'+(k===_stab?'on':'')+'" aria-pressed="'+(k===_stab)+'">'+t+'<span class="n">'+m[k].length+'</span></button>').join('');
+  const L=m[_stab],l=L.slice(0,SLP_MAX),sl=s=>'<td>'+esc(thd(s.date))+(s.time?' '+esc(s.time):'')+'</td><td class="num">'+money(s.amount)+'</td><td class="w">'+esc(s.note||'')+'</td><td>'+(slipImg(s)?'<a href="'+esc(slipImg(s))+'" target="_blank" rel="noopener">ดูรูป</a>':'<span class="mu">ไม่มีรูป</span>')+'</td>';
+  const cu=o=>'<b>'+esc(o.name||'(ไม่มีชื่อ)')+'</b> <span class="mu">'+esc(o.bookNo||'-')+' · '+(o.isVat?'📘':'📗')+(yearOf(o)!==S.year&&yearOf(o)?' · ใบปี '+yearOf(o):'')+(o.jobSt==='ยกเลิก'?' · ยกเลิก':'')+'</span>';
+  const bk=(s,o)=>s.book==='VAT'&&!o.isVat?' <span class="amb">สลิปอยู่เล่ม VAT แต่ใบจองไม่ใช่</span>':'';
+  const hd={clear:['<input type="checkbox" id="sAll" aria-label="เลือกทั้งหมดที่แสดง">','ลูกค้า','ยอดในสมุด','วันโอน','ยอดสลิป','โน้ตในสลิป','รูป'],choose:['ลูกค้า','ยอดในสมุด','สลิปที่ยอดตรง (เลือก 1 ใบ)',''],recv:['วันโอน','ยอดสลิป','โน้ตในสลิป','รูป','ใบจองที่ค้างยอดนี้พอดี'],orphan:['วันโอน','ยอดสลิป','โน้ตในสลิป','รูป'],noslip:['ลูกค้า','ยอดในสมุด','วันที่ลงไว้','ช่องทาง']}[_stab];
+  const say={clear:'ยอดตรงถึงสตางค์ วันเดียวกัน และมีคู่เดียว · ดูให้แน่ใจแล้วติ๊กใบที่ใช่ (ยอดกลม ๆ อาจบังเอิญตรงกันได้) · เลือกทั้งหมดจะข้ามใบที่มี ⚠ ให้ติ๊กเอง',choose:'ยอดตรงแต่มีหลายใบ หรือวันคลาดกันไม่เกิน 3 วัน · เลือกสลิปที่ใช่แล้วกดผูกทีละใบ',recv:'สลิปเข้าแล้ว แต่ในสมุดยังไม่ลงว่ารับ · กดชื่อที่ใช่เพื่อบันทึกรับยอดคงค้าง + ผูกสลิป',orphan:'ไม่เจอยอดนี้ในสมุด — อาจยังไม่ลงใบจอง ยอดในสมุดพิมพ์ผิด หรือลูกค้าโอนรวม/แบ่งโอน',noslip:'ในสมุดลงว่ารับเงินโอนแล้ว แต่ไม่เจอสลิปยอดนี้ในช่วง ±3 วัน'}[_stab];
+  const row={clear:(x,i)=>'<tr><td><input type="checkbox" data-si="'+i+'"'+(slipWarn(x.s,x.p.o)?' data-warn="1"':'')+'></td><td class="w">'+cu(x.p.o)+(x.note?' <span class="lk">โน้ตตรงชื่อ</span>':'')+(slipWarn(x.s,x.p.o)?' <span class="amb">⚠ '+slipWarn(x.s,x.p.o)+'</span>':'')+'</td><td class="num">'+x.p.lab+' '+money(x.p.amt)+'</td>'+sl(x.s)+'</tr>',
+    choose:(x,i)=>'<tr><td class="w">'+cu(x.p.o)+'</td><td>'+x.p.lab+' '+money(x.p.amt)+'<br><span class="mu">ลงไว้ '+esc(thd(x.p.date))+'</span></td><td class="w">'+x.c.map(s=>'<label style="display:block"><input type="radio" name="sc'+i+'" value="'+esc(s.id)+'"> '+esc(thd(s.date)+' '+(s.time||''))+(s.note?' · '+esc(s.note):'')+(noteHit(s,x.p.o)?' <span class="lk">โน้ตตรงชื่อ</span>':'')+bk(s,x.p.o)+(slipImg(s)?' · <a href="'+esc(slipImg(s))+'" target="_blank" rel="noopener">ดูรูป</a>':'')+'</label>').join('')+'</td><td><button class="btn" type="button" data-sone="'+i+'" style="min-height:32px;padding:2px 12px">ผูก</button></td></tr>',
+    recv:x=>'<tr>'+sl(x.s)+'<td class="w">'+x.c.slice(0,6).map(o=>'<button class="btn" type="button" data-srecv="'+esc(o.id)+'" data-sid="'+esc(x.s.id)+'" style="min-height:32px;padding:2px 10px;margin:2px">'+cu(o)+'</button>').join('')+(x.c.length>6?'<span class="mu">อีก '+(x.c.length-6)+' ใบ</span>':'')+'</td></tr>',
+    orphan:s=>'<tr>'+sl(s)+'</tr>',noslip:p=>'<tr><td class="w">'+cu(p.o)+'</td><td>'+p.lab+' '+money(p.amt)+'</td><td>'+esc(thd(p.date))+'</td><td>'+esc((p.f==='slip1'?p.o.pay1:p.o.pay2)||'ไม่ระบุ')+'</td></tr>'}[_stab];
+  document.getElementById('sBody').innerHTML='<p class="note" style="margin:0 0 6px">'+say+'</p>'+(l.length?'<div class="prev" style="max-height:52vh"><table class="slt"><tr>'+hd.map(h=>'<th>'+h+'</th>').join('')+'</tr>'+l.map(row).join('')+'</table></div>'+(L.length>SLP_MAX?'<p class="note">แสดง '+SLP_MAX+' จาก '+L.length+' รายการ'+(_stab==='clear'?' — ผูกชุดนี้แล้วชุดต่อไปจะขึ้นมา':'')+'</p>':''):'<div class="empty">'+(ROWS.some(o=>!o.deletedAt)?'ไม่มีรายการ':'ยังไม่มีใบจองในสมุดปี '+S.year+' — จับคู่ได้หลังลงใบจองหรือวางจาก Excel')+'</div>');
+  const go=document.getElementById('sGo');go.style.display=_stab==='clear'&&l.length?'':'none';slipCount();
+}
+function slipCount(){const n=document.querySelectorAll('#sBody [data-si]:checked').length,go=document.getElementById('sGo');go.disabled=!n;go.textContent=n?'ยืนยันผูก '+n+' รายการ':'ติ๊กรายการที่จะผูก';}
+async function linkSlips(pairs,btn){   // pairs = [{p,s}]
+  if(!pairs.length)return;
+  if(Q.length){toast('รอบันทึกให้เสร็จก่อน');return;}
+  btn.disabled=true;btn.textContent='กำลังผูก…';
+  let r;try{r=await call({action:'pk_ledgerSlipLink',items:pairs.map(x=>({id:x.p.o.id,field:x.p.f,slip:x.s.id}))});}catch(e){r={ok:false,error:'เชื่อมต่อไม่ได้ — กดซ้ำได้ ไม่ผูกซ้ำ'};}
+  if(!r||!r.ok){toast('⚠ '+((r&&r.error)||'ผูกไม่สำเร็จ'));renderSlips();return;}
+  applyLinks(r);toast('ผูกแล้ว '+r.linked.length+' รายการ'+(r.skipped.length?' · ข้าม '+r.skipped.length+': '+r.skipped[0].error:''));renderSlips();
+}
+document.getElementById('slipDlg').addEventListener('click',e=>{
+  const t=e.target,tb=t.closest('[data-st]');if(tb){_stab=tb.dataset.st;renderSlips();return;}
+  if(t.id==='sAll'){document.querySelectorAll('#sBody [data-si]').forEach(x=>{x.checked=t.checked&&!x.dataset.warn;});slipCount();return;}
+  if(t.dataset.si!==undefined){slipCount();return;}
+  if(t.id==='sGo'){linkSlips([...document.querySelectorAll('#sBody [data-si]:checked')].map(x=>_sm.clear[+x.dataset.si]),t);return;}
+  if(t.dataset.sone!==undefined){const x=_sm.choose[+t.dataset.sone],v=document.querySelector('#sBody input[name=sc'+t.dataset.sone+']:checked');if(!v){toast('เลือกสลิปก่อน');return;}linkSlips([{p:x.p,s:x.c.find(s=>s.id===v.value)}],t);return;}
+  const rc=t.closest('[data-srecv]');if(rc){const o=rowOf(rc.dataset.srecv),s=SLIPS.find(x=>x.id===rc.dataset.sid);document.getElementById('slipDlg').close();if(o&&s)setTimeout(()=>openRecv(document.getElementById('slipBtn'),o,s),0);}
+});
+// 📎 ดูสลิปที่ผูก + เลิกผูก
+async function viewSlip(btn,o,f){
+  if(!SLIPS){toast('กำลังโหลดสลิป…');const r=await fastSlips().catch(()=>null);if(!r||!r.ok){toast('โหลดสลิปไม่ได้');return;}SLIPS=r.slips;}
+  const s=SLIPS.find(x=>x.id===o[f]),want=f==='slip1'?r2(o.dep):bal(o),lab=f==='slip1'?'มัดจำ':'คงค้าง';
+  openPop(document.body.contains(btn)?btn:document.getElementById('grid'),'<b>สลิป'+lab+' · '+esc(o.bookNo||o.name||'')+'</b>'+(s?'<div>'+esc(thd(s.date)+' '+(s.time||''))+' · <b>'+money(s.amount)+'</b> บาท</div>'+(s.note?'<div class="mu">'+esc(s.note)+'</div>':'')+(Math.abs(want-(+s.amount||0))>=0.005?'<div class="amb">⚠ ยอดในสมุดตอนนี้ '+money(want)+' ไม่ตรงสลิปแล้ว</div>':'')+(slipImg(s)?'<a href="'+esc(slipImg(s))+'" target="_blank" rel="noopener"><img src="'+esc(slipImg(s))+'" alt="สลิปโอนเงิน" style="max-width:220px;max-height:210px;display:block;margin-top:6px;border-radius:8px"></a>':'<div class="mu">สลิปนี้ยังไม่มีรูป</div>'):'<div class="amb">⚠ ไม่พบสลิปนี้ในแท็บสลิปแล้ว (อาจถูกลบ)</div>')+
+    '<div class="pa">'+(S.trash?'':'<button class="btn" data-pa="un" style="color:var(--rd)">เลิกผูก</button>')+'<button class="btn p" data-pa="x">ปิด</button></div>',
+    ev=>{const a=ev.target.dataset.pa;if(!a)return;if(a==='un'){const id=o[f];commit(o,f,'');USED=USED.filter(x=>x!==id);toast('เลิกผูกสลิปแล้ว');rowSoon(o);}closePop();});
+}
+
 // ═══════════ [SALES รอบ 2] สรุปตามกลุ่ม (ผู้รับงาน / ประเภทลูกค้า / ช่องทาง) ═══════════
 function groupSum(list,key){
   const m={};
@@ -1023,7 +1143,8 @@ async function doExport(){
 }
 
 // ═══════════ หน้าจอหลัก ═══════════
-let _tt=0;function toast(s){const e=document.getElementById('toast');e.textContent=s;e.classList.add('on');clearTimeout(_tt);_tt=setTimeout(()=>e.classList.remove('on'),2600);}
+let _tt=0;function toast(s){const e=document.getElementById('toast'),h=document.querySelector('dialog[open]')||document.body;if(e.parentNode!==h)h.appendChild(e);   // หน้าต่าง modal อยู่ชั้นบนสุด → ย้ายข้อความเข้าไป ไม่งั้นถูกบัง
+  e.textContent=s;e.classList.add('on');clearTimeout(_tt);_tt=setTimeout(()=>e.classList.remove('on'),2600);}
 function fillYears(){
   const sel=document.getElementById('year');if(!sel)return;
   const now=new Date().getFullYear()+543,ys=[...new Set(YEARS.concat([now,now+1,S.year]))].sort((a,b)=>b-a);
@@ -1038,6 +1159,7 @@ function shell(){
    '<select id="mon" aria-label="เดือน"><option value="-1">ทุกเดือน</option>'+MON.map((m,i)=>'<option value="'+i+'">'+m+'</option>').join('')+'</select>'+
    '<input type="search" id="q" placeholder="ค้นชื่อ เบอร์ เลขใบจอง ที่อยู่ ใบผลิต">'+
    '<button class="btn" id="carryBtn" style="display:none" title="ใบจองปีก่อนที่ยังไม่ได้รับยอดคงค้าง (ไม่นับเป็นยอดขายปีนี้)"></button><button class="btn" id="sortBtn" title="สลับลำดับตามวันที่เปิดใบจอง"></button>'+
+   '<button class="btn" id="slipBtn" title="เทียบสลิปโอนเงินกับยอดที่ลงไว้ (ทุกเล่มของปีที่เปิด)">จับคู่สลิป</button>'+
    '<span class="sp"></span><button class="btn" id="wrapBtn" title="ช่องที่ยาว (ที่อยู่ ชื่อ ฯลฯ) ขึ้นบรรทัดใหม่ เห็นครบทุกแถว">แสดงข้อความเต็ม</button><button class="btn" id="reload" title="โหลดใหม่">↻</button><button class="btn" id="trashBtn">ถังขยะ</button><button class="btn" id="pasteBtn" title="วางหลายแถวจาก Excel">วางจาก Excel</button><button class="btn" id="addBtn">＋ เพิ่มใบจอง</button><button class="btn p" id="expBtn">Export Excel</button></div>'+
    '<div class="fl" id="fl"></div>'+
    '<div class="grid" id="grid"><table class="t" id="tb"><thead></thead><tbody></tbody><tfoot></tfoot></table></div>'+
@@ -1058,6 +1180,7 @@ function shell(){
   document.getElementById('wrapBtn').onclick=()=>setWrap(!document.body.classList.contains('wrapall'));
   setWrap(_wrapSaved);
   document.getElementById('addBtn').onclick=openAdd;
+  document.getElementById('slipBtn').onclick=openSlips;
   document.getElementById('pasteBtn').onclick=()=>openPaste('');
   document.getElementById('grp').onchange=()=>renderGroup(filtered());
   document.getElementById('expBtn').onclick=()=>{if(Q.length){toast('รอบันทึกให้เสร็จก่อน แล้วค่อย Export');return;}document.querySelector('input[name=kind][value='+S.vat+']').checked=true;expInfo();document.getElementById('expDlg').showModal();};
@@ -1071,7 +1194,7 @@ async function load(){
   let d;try{d=await fastList(S.year);}catch(e){d={ok:false,error:'เชื่อมต่อไม่ได้ — '+(e&&e.message||e)};}
   if(!d||!d.ok){document.getElementById('tb').tBodies[0].innerHTML='<tr><td colspan="30"><div class="empty">⚠ '+esc((d&&d.error)||'โหลดไม่ได้')+' <button class="btn" id="retryLoad">ลองใหม่</button></div></td></tr>';
     const b=document.getElementById('retryLoad');if(b)b.onclick=load;return;}
-  ROWS=d.rows||[];WOS=d.wos||[];YEARS=d.years||[];QJ=d.q||[];
+  ROWS=d.rows||[];WOS=d.wos||[];YEARS=d.years||[];QJ=d.q||[];USED=d.slipUsed||[];
   // ปีที่เปิดอยู่ไม่มีข้อมูล + ผู้ใช้ไม่ได้เลือกปีเอง → ไปปีล่าสุดที่มีข้อมูล (เช่น ธ.ค. 2569 แต่ใบจองเริ่ม 2570)
   if(!_yearPicked&&YEARS.length&&YEARS.indexOf(S.year)<0){_yearPicked=true;S.year=Math.max.apply(null,YEARS);return load();}
   fillYears();render();
