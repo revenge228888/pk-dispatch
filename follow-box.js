@@ -651,8 +651,8 @@
     FB.user = CURRENT_USER.username;
     const g = FB.gen, u = FB.user;
     fbCss_(); fbIcon_(); fbPanel_();
-    if (CURRENT_USER.role === 'manager' && ls(K('ensure')) !== fbYmd_(Date.now())) {   // ติดตั้งตัวตรวจวันละครั้ง (ไม่รอ)
-      call({ action: 'pk_followEnsure' }).then(r => { if (r && r.ok && live(g, u)) ls(K('ensure'), fbYmd_(Date.now())); }).catch(() => {});
+    if (CURRENT_USER.role === 'manager' && ls(K('ensure')) !== fbYmd_(Date.now()) + '@10') {   // ติดตั้งตัวตรวจวันละครั้ง (ไม่รอ)
+      call({ action: 'pk_followEnsure' }).then(r => { if (r && r.ok && live(g, u)) ls(K('ensure'), fbYmd_(Date.now()) + '@10'); }).catch(() => {});
     }
     await fbPing_();   // [FBLIVE] จำเลขสัญญาณก่อนดึงครั้งแรก (ข้อความที่เข้ามาระหว่างดึง = รอบถัดไปเห็น)
     if (!live(g, u)) return;
