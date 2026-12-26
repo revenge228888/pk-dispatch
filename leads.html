@@ -1,0 +1,1568 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>กระดานเคส — PK Dispatch</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Anuphan:wght@400;500;600;700&display=swap" rel="stylesheet">
+<!--
+  [LEAD 26 ธ.ค. 2026] 📥 กระดานเคส = หน้า PK Lead Board (C:\Coding\PK leadboard\Index.html v26) ย้ายมาอยู่ใน PK Dispatch
+  ฝังใน app.html แท็บ leads (iframe) · ล็อกอินจาก localStorage pk_user · ออฟฟิศ + ผู้จัดการ (Dashboard เฉพาะผู้จัดการ)
+  อ่าน: worker /lead-list → ทางสำรอง GAS pk_leadList · เขียน: GAS pk_leadDo → Leadboard เขียนชีตเอง (lock เดียวกับ webhook)
+  โค้ดกระดาน/การ์ด/Dashboard คงตามต้นฉบับ · ส่วนที่ต่างอยู่ในช่วง "[LEAD] เชื่อม PK Dispatch" + load/loops
+  ปกติโหลดเฉพาะเคสที่ค้าง + 30 วันล่าสุด (PARTIAL) · Dashboard ต้องใช้ข้อมูลครบ → โหลด all ก่อนวาดเสมอ
+  ⚠ ไฟล์ CRLF + ไทย — แก้ด้วย Edit tool เท่านั้น
+-->
+<style>
+  :root{
+    --ink:#382C23; --ink-bar:#3B2E25; --surface:#FFFDF9; --bg:#E9E1D3;
+    --muted:#6F5D49; --line:#DCD0BE; --accent:#A4552F;
+    --green:#16a34a; --green-bg:#e9f7ee; --amber:#d97706; --amber-bg:#fdf3e3;
+    --red:#dc2626; --red-bg:#fdeaea; --radius:12px;
+  }
+  *{box-sizing:border-box} html,body{margin:0}
+  body{font-family:Anuphan,Sarabun,system-ui,sans-serif;background:var(--bg);color:var(--ink);font-size:15px;line-height:1.45}
+  button{font-family:inherit;cursor:pointer} input,select,textarea{font-family:inherit;font-size:15px}
+
+  .bar{position:sticky;top:0;z-index:20;background:var(--ink-bar);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  .notice{background:#fdf3e3;border:1px solid #ecd3a5;border-radius:12px;padding:12px 14px;margin-bottom:12px;font-size:14px}
+  .notice b{color:#8a4b06} .notice .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:8px}
+  .notice select,.notice button{padding:8px 12px;border-radius:9px;border:1px solid var(--line);background:#fff;font-weight:600;font-size:13.5px}
+  .notice code{background:#fff;border:1px solid var(--line);border-radius:6px;padding:2px 7px;font-size:12.5px;word-break:break-all;user-select:all}
+  .older{text-align:center;color:var(--muted);font-size:13.5px;padding:14px 8px}
+  .older button{margin-left:6px;border:1px solid var(--accent);background:#fff;color:var(--accent);border-radius:8px;padding:6px 12px;font-weight:600}
+  .whobtn{border:none;background:transparent;color:#d8cdbd;font-size:12.5px;text-decoration:underline;padding:4px}
+  .bar h1{font-size:17px;font-weight:700;margin:0;letter-spacing:.2px}
+  .bar .stats{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto;align-items:center}
+  .pill{font-size:12.5px;font-weight:600;padding:4px 10px;border-radius:999px;background:#51412F;color:#cdd3dd}
+  .pill.red{background:var(--red);color:#fff} .pill.dim{background:#51412F;color:#8b93a1}
+  .pill.unread{background:var(--amber);color:#fff}
+  .whoami{font-size:12.5px;color:#9aa3b1}
+  .soundbtn{border:1px solid #6B5742;background:#51412F;color:#cdd3dd;border-radius:8px;padding:5px 9px;font-size:12.5px;font-weight:600}
+  .soundbtn.on{border-color:var(--amber);color:#fff}
+
+  .wrap{max-width:960px;margin:0 auto;padding:16px}
+  .card{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}
+  .add summary{list-style:none;cursor:pointer;padding:14px 16px;font-weight:600;display:flex;align-items:center;gap:8px}
+  .add summary::-webkit-details-marker{display:none}
+  .add summary .plus{width:22px;height:22px;border-radius:6px;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700;font-size:16px;line-height:1}
+  .add[open] summary .plus{background:#9aa0ad}
+  .form{padding:0 16px 16px;display:grid;gap:10px;grid-template-columns:1fr 1fr}
+  .form .full{grid-column:1 / -1}
+  label{font-size:12.5px;color:var(--muted);display:block;margin-bottom:4px;font-weight:500}
+  .form input,.form select,.form textarea{width:100%;padding:9px 11px;border:1px solid var(--line);border-radius:9px;background:#fff}
+  .form textarea{resize:vertical;min-height:46px}
+  .btn{border:none;border-radius:9px;padding:10px 16px;font-weight:600;font-size:14.5px;background:var(--accent);color:#fff}
+  .btn.ghost{background:#eef0f3;color:var(--ink)} .btn:active{transform:translateY(1px)}
+
+  .controls{display:flex;gap:10px;align-items:center;margin:16px 0 10px;flex-wrap:wrap}
+  .tabs{display:flex;background:#eceef1;border-radius:10px;padding:3px}
+  .tabs button{border:none;background:transparent;padding:7px 14px;border-radius:8px;font-weight:600;font-size:13.5px;color:var(--muted)}
+  .tabs button.on{background:#fff;color:var(--ink);box-shadow:0 1px 2px rgba(0,0,0,.08)}
+  .search{flex:1;min-width:150px;padding:9px 12px;border:1px solid var(--line);border-radius:10px;background:#fff}
+  .fsel{padding:9px 10px;border:1px solid var(--line);border-radius:10px;background:#fff;color:var(--ink);font-weight:500;font-size:13.5px}
+  .fsel.mineon{border-color:var(--accent);color:var(--accent);background:#fbf3ee;font-weight:600}
+
+  .list{display:grid;gap:10px}
+  .case{background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:var(--radius);padding:13px 15px;display:flex;gap:12px;align-items:flex-start}
+  .case.green{border-left-color:var(--green)} .case.amber{border-left-color:var(--amber)} .case.red{border-left-color:var(--red)}
+  .case.unread{border-left-color:var(--amber);background:var(--amber-bg)}
+  .case .main{flex:1;min-width:0;cursor:pointer}
+  .case .name{font-weight:600;font-size:15.5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+  .chip{font-size:11.5px;font-weight:600;padding:2px 8px;border-radius:6px;background:#eef0f3;color:#4b5563}
+  .chip.LINE{background:#e6f4ec;color:#1f7a44} .chip.FB{background:#e8eefc;color:#2950b8}
+  .chip.size{background:#f8ebe3;color:#A4552F} .chip.zone{background:#eef6ff;color:#1d6fb8} .chip.prod{background:#fdf2e8;color:#b8631d} .chip.multi{background:#eef0f3;color:#374151}
+  .chip.mine{background:#e7f0ff;color:#1d4ed8;font-weight:700}
+  .chip.grp{background:#dff5e8;color:#1f7a44}
+  .chip.unread{background:var(--red-bg);color:var(--red);font-weight:700}
+  .chan{font-size:12px;font-weight:700;padding:3px 9px;border-radius:7px;display:inline-flex;align-items:center;gap:3px;white-space:nowrap}
+  .chan.LINE{background:#06c755;color:#fff} .chan.FB{background:#0866ff;color:#fff}
+  .chan.phone{background:#475569;color:#fff} .chan.walk{background:#7c3aed;color:#fff} .chan.other{background:#6b7280;color:#fff}
+  .ctabs{display:flex;gap:6px;flex-wrap:wrap;margin:12px 0 4px}
+  .ctab{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 10px;font-size:12.5px;font-weight:600;color:var(--muted)}
+  .ctab.on{background:var(--ink);color:#fff;border-color:var(--ink)}
+  .ctab.add{border-style:dashed;color:var(--accent);background:#fbf3ee}
+  .case .text{color:var(--muted);font-size:13.5px;margin-top:3px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .case .meta{font-size:12px;color:#9aa3b1;margin-top:5px;display:flex;gap:6px;flex-wrap:wrap;align-items:center}
+  .case .right{display:flex;flex-direction:column;align-items:flex-end;gap:8px;flex-shrink:0}
+  .statusline{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+  .timer{font-weight:700;font-size:14px;padding:5px 10px;border-radius:8px;white-space:nowrap}
+  .timer.green{background:var(--green-bg);color:var(--green)} .timer.amber{background:var(--amber-bg);color:var(--amber)}
+  .timer.red{background:var(--red-bg);color:var(--red)} .timer.off{background:#eef0f3;color:#6b7280}
+  .timer.won{background:#e9f7ee;color:#16a34a} .timer.lost{background:#f3f4f6;color:#9aa3b1}
+  .statusbtns{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:14px}
+  .statusbtns .btn{width:100%;margin:0;font-size:13.5px;padding:9px}
+  .sb-done{background:#0d9488;color:#fff} .sb-won{background:#16a34a;color:#fff}
+  .sb-lost{background:#fff;color:var(--red);border:1px solid #f0c9c9} .sb-open{background:#eef0f3;color:var(--ink)}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.55}}
+  .timer.red.live{animation:pulse 1.4s ease-in-out infinite}
+  .rowbtns{display:flex;gap:6px}
+  .rowbtns button{border:1px solid var(--line);background:#fff;border-radius:8px;padding:6px 11px;font-size:13px;font-weight:600;color:var(--ink)}
+  .rowbtns button.done{background:var(--green);border-color:var(--green);color:#fff}
+  .rowbtns button.reopen{background:#fff;color:var(--accent);border-color:var(--accent)}
+  .rowbtns button.claim{background:#fff;color:var(--accent);border-color:var(--accent)}
+  .rowbtns button.release{background:#fff;color:var(--muted);border-color:var(--line)}
+  .case .pick{width:18px;height:18px;margin:0;flex-shrink:0;accent-color:var(--accent);cursor:pointer}
+  .case.sel{box-shadow:0 0 0 2px var(--accent)}
+  .bulkbar{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:30;width:max-content;max-width:calc(100% - 32px);background:var(--ink-bar);color:#fff;border-radius:12px;padding:9px 10px 9px 14px;display:flex;gap:8px;align-items:center;flex-wrap:wrap;box-shadow:0 6px 20px rgba(0,0,0,.25)}
+  .bulkbar .cnt{font-weight:700;font-size:13.5px;margin-right:4px}
+  .bulkbar button{border:1px solid #6B5742;background:#51412F;color:#cdd3dd;border-radius:8px;padding:7px 11px;font-size:13px;font-weight:600}
+  .bulkbar button.done{background:var(--green);border-color:var(--green);color:#fff}
+  .bulkbar button.claim{background:var(--accent);border-color:var(--accent);color:#fff}
+  #opsView.bulkon .list{padding-bottom:76px}
+
+  .empty{text-align:center;color:var(--muted);padding:48px 16px}
+  .empty .big{font-size:16px;font-weight:600;color:var(--ink);margin-bottom:4px}
+
+  .sec{display:flex;align-items:center;gap:8px;margin:18px 2px 8px;font-weight:700;font-size:13px;color:var(--muted);letter-spacing:.2px}
+  .sec:first-child{margin-top:2px}
+  .sec .cnt{background:#eef0f3;color:#4b5563;border-radius:999px;padding:1px 9px;font-size:12px;font-weight:700}
+  .sec.claim{color:var(--accent)}
+  .sec.claim .cnt{background:#f8ebe3;color:var(--accent)}
+  .sec.claim::after{content:'';flex:1;height:1px;background:linear-gradient(90deg,#ebd0c0,transparent)}
+
+  .overlay{position:fixed;inset:0;background:rgba(17,21,28,.55);display:grid;place-items:center;z-index:50;padding:16px}
+  .panel{background:#fff;border-radius:16px;width:100%;max-width:460px;padding:22px;max-height:90vh;overflow:auto}
+  .panel h2{margin:0 0 4px;font-size:18px} .panel p{margin:0 0 14px;color:var(--muted);font-size:13.5px}
+  .panel label{margin-top:10px}
+  .panel input,.panel textarea,.panel select{width:100%;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-top:2px;background:#fff}
+  .grid2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .panel .btn{width:100%;margin-top:16px;padding:11px}
+  .err{color:var(--red);font-size:13px;min-height:18px;margin-top:8px}
+  .hidden{display:none !important}
+
+  .assignrow{display:grid;grid-template-columns:1fr auto auto;gap:8px;margin-top:8px}
+  .assignrow button{border:1px solid var(--line);background:#fff;border-radius:9px;padding:9px 12px;font-weight:600;font-size:13.5px;white-space:nowrap}
+  .assignrow button.save{color:var(--accent);border-color:var(--accent)}
+  .assignrow button.me{color:var(--ink)}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  .chips .muted{color:var(--muted);font-size:13px}
+  .achip{display:inline-flex;align-items:center;gap:2px;background:#eef0f3;color:#4b5563;border-radius:8px;padding:4px 4px 4px 10px;font-size:13px;font-weight:600}
+  .achip.mine{background:#e7f0ff;color:#1d4ed8}
+  .achip button{border:none;background:transparent;color:inherit;font-size:16px;line-height:1;cursor:pointer;padding:0 4px;opacity:.55}
+  .achip button:hover{opacity:1;color:var(--red)}
+
+  .sizes-head{display:flex;align-items:center;justify-content:space-between;margin-top:18px}
+  .sizes-head .lbl{font-size:12.5px;color:var(--muted);font-weight:600}
+  .addsize{border:1px dashed var(--accent);color:var(--accent);background:#fbf3ee;border-radius:8px;padding:5px 11px;font-size:13px;font-weight:600}
+  #mSizes{display:grid;gap:8px;margin-top:8px}
+  .sitem{border:1px solid var(--line);border-radius:10px;padding:8px;display:grid;gap:6px;background:#fcfcfd}
+  .sitem input{margin-top:0;padding:8px 9px}
+  .sitem .r1{display:grid;grid-template-columns:1fr 36px;gap:6px;align-items:center}
+  .sitem .r2{display:grid;grid-template-columns:1fr 12px 1fr 1.3fr;gap:6px;align-items:center}
+  .sitem .r2 input.dim{text-align:center}
+  .sitem .x{text-align:center;color:#9aa3b1;font-size:13px}
+  .sitem .del{border:none;background:#f3f4f6;border-radius:7px;color:#9aa3b1;font-size:16px;font-weight:700;height:36px;line-height:1}
+  .sitem .del:hover{background:var(--red-bg);color:var(--red)}
+  .totals{margin-top:10px;background:#f8ebe3;border:1px solid #ebd0c0;border-radius:10px;padding:10px 12px;font-weight:700;color:var(--accent);font-size:14px;text-align:center}
+  .ro{background:#f7f8fa;border:1px solid var(--line);border-radius:10px;padding:9px 12px;font-size:13.5px;color:#4b5563;margin-top:6px;white-space:pre-wrap}
+
+  /* ===== Dashboard (หัวหน้า) ===== */
+  .nav{display:flex;gap:4px;background:#51412F;border-radius:9px;padding:3px}
+  .nav button{border:none;background:transparent;color:#9aa3b1;font-weight:600;font-size:13px;padding:6px 12px;border-radius:7px}
+  .nav button.on{background:#fff;color:#14181f}
+  .dhead{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin:4px 0 14px}
+  .dh{font-size:17px;margin:0}
+  .kpis{display:grid;grid-template-columns:repeat(5,1fr);gap:10px;margin-bottom:14px}
+  .kpi{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:13px 14px}
+  .kpi .n{font-size:22px;font-weight:700;line-height:1.1}
+  .kpi .l{font-size:12px;color:var(--muted);margin-top:3px}
+  .dcard{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:14px 16px;margin-top:12px}
+  .dtitle{font-weight:600;font-size:14px;margin-bottom:12px}
+  .dgrid2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--muted)}
+  .ldot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:middle}
+  .dempty{color:var(--muted);font-size:13px;padding:14px 0;text-align:center}
+  .bars{display:flex;align-items:flex-end;gap:4px;height:185px;margin-top:6px;overflow-x:auto}
+  .bars.hours{gap:3px}
+  .bcol{flex:1;min-width:14px;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%}
+  .bcount{font-size:10px;color:#9aa3b1;margin-bottom:3px;height:13px}
+  .bstack{width:100%;max-width:34px;display:flex;flex-direction:column-reverse;border-radius:4px 4px 0 0;overflow:hidden;min-height:2px}
+  .bseg{width:100%}
+  .blabel{font-size:10px;color:var(--muted);margin-top:5px;white-space:nowrap;height:13px}
+  .hbars{display:grid;gap:9px}
+  .hrow{display:grid;grid-template-columns:88px 1fr 40px;gap:8px;align-items:center;font-size:12.5px}
+  .hrow.wide{grid-template-columns:80px 1fr 96px}
+  .hname{color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .htrack{background:#eef0f3;border-radius:6px;height:18px;overflow:hidden}
+  .hfill{height:100%;border-radius:6px;min-width:2px}
+  .hval{text-align:right;font-weight:700;color:var(--ink);white-space:nowrap}
+  .crow{margin-bottom:11px}
+  .chead{display:flex;justify-content:space-between;align-items:center;font-size:12.5px;margin-bottom:5px}
+  .cbar{display:flex;height:16px;border-radius:6px;overflow:hidden;background:#eef0f3}
+  .cseg{height:100%}
+
+  @media (max-width:560px){
+    .form{grid-template-columns:1fr} .grid2{grid-template-columns:1fr 1fr}
+    .case{flex-direction:column}
+    .case .right{align-items:stretch;width:100%;flex-direction:row;justify-content:space-between}
+  }
+  @media (max-width:680px){
+    .kpis{grid-template-columns:repeat(2,1fr)}
+    .dgrid2{grid-template-columns:1fr}
+  }
+  @media (prefers-reduced-motion:reduce){ .timer.red.live{animation:none} }
+</style>
+</head>
+<body>
+
+<div id="deny" class="empty hidden"></div>
+
+<div id="app" class="hidden">
+  <div class="bar">
+    <h1>กระดานเคส PK</h1>
+    <div id="nav" class="nav hidden">
+      <button data-v="ops" class="on" onclick="showView('ops')">ปฏิบัติการ</button>
+      <button data-v="dash" onclick="showView('dash')">📊 Dashboard</button>
+    </div>
+    <div class="stats">
+      <span id="sOpen" class="pill dim">ค้างตอบ 0</span>
+      <span id="sOver" class="pill dim">เกิน SLA 0</span>
+      <span id="sUnread" class="pill unread hidden">💬 ข้อความใหม่ 0</span>
+      <span id="sOff" class="pill dim hidden">นอกเวลาทำการ</span>
+      <button id="soundBtn" class="soundbtn" onclick="toggleSound()">🔕 เสียงปิด</button>
+      <span id="sNet" class="pill red hidden">โหลดไม่สำเร็จ</span>
+      <button id="who" class="whobtn" title="ชื่อที่ใช้บนกระดาน — กดเพื่อเปลี่ยน" onclick="aliasOpen(true)"></button>
+    </div>
+  </div>
+
+  <div class="wrap">
+    <div id="shareBar" class="notice hidden"></div>
+    <div id="aliasBar" class="notice hidden"></div>
+
+    <!-- ===== หน้าปฏิบัติการ ===== -->
+    <div id="opsView">
+      <details class="card add">
+        <summary><span class="plus">+</span> บันทึกเคสใหม่</summary>
+        <div class="form">
+          <div><label>ช่องทาง</label>
+            <select id="fChannel"><option>โทร</option><option>LINE</option><option>FB</option><option>Walk-in</option><option>อื่นๆ</option></select></div>
+          <div><label>ชื่อลูกค้า</label><input id="fName" placeholder="ชื่อ / ชื่อเล่น"></div>
+          <div><label>เบอร์โทร</label><input id="fPhone" placeholder="08xxxxxxxx" inputmode="tel"></div>
+          <div><label>ผู้รับผิดชอบ</label><input id="fAssignee" placeholder="ว่าง = ตัวคุณเอง"></div>
+          <div><label>โซน / พื้นที่</label><input id="fZone" placeholder="เช่น เมืองนนท์, รังสิต, บางใหญ่"></div>
+          <div><label>ประเภทสินค้า</label>
+            <select id="fProduct"><option value="">— เลือก —</option><option>มุ้งจีบ</option><option>มุ้งลวด</option><option>มุ้งบานเลื่อน</option><option>มุ้งบานเปิด</option><option>กระจกอลูมิเนียม</option><option>อื่นๆ</option></select></div>
+          <div class="full"><label>โน้ต / สิ่งที่ลูกค้าต้องการ</label><textarea id="fNote" placeholder="เช่น สอบถามมุ้งจีบห้องนอน 2 บาน นัดวัดพื้นที่..."></textarea></div>
+          <div class="full"><button class="btn" id="fSave" onclick="saveNew()">บันทึกเคส</button></div>
+        </div>
+      </details>
+
+      <div class="controls">
+        <div class="tabs">
+          <button data-f="open" class="on" onclick="setFilter('open',this)">ค้างตอบ</button>
+          <button data-f="answered" onclick="setFilter('answered',this)">ปิดแล้ว</button>
+          <button data-f="all" onclick="setFilter('all',this)">ทั้งหมด</button>
+        </div>
+        <select id="filterAssignee" class="fsel" onchange="FASSIGN=this.value;syncAssigneeStyle();render()"><option value="">ทุกคน</option></select>
+        <select id="filterZone" class="fsel" onchange="FZONE=this.value;render()"><option value="">ทุกโซน</option></select>
+        <select id="filterProduct" class="fsel" onchange="FPROD=this.value;render()"><option value="">ทุกสินค้า</option></select>
+        <input id="q" class="search" placeholder="ค้นหา ชื่อ / เบอร์ / ข้อความ" oninput="render()">
+      </div>
+
+      <div id="list" class="list"><div class="empty">กำลังโหลดเคส…</div></div>
+      <div id="older" class="older hidden"></div>
+
+      <!-- แถบเลือกหลายการ์ด (v25) — โผล่เมื่อติ๊กการ์ดอย่างน้อย 1 ใบ -->
+      <div id="bulkBar" class="bulkbar hidden">
+        <span id="bulkCnt" class="cnt">เลือก 0 ราย</span>
+        <button id="bulkAll" onclick="selectAllVisible()">เลือกทั้งหมด</button>
+        <button class="claim" onclick="bulkClaim()">🙋 รับเรื่องทั้งหมด</button>
+        <button class="done" onclick="bulkAnswer()">✅ ตอบแล้วทั้งหมด</button>
+        <button onclick="clearSelection()">ยกเลิก</button>
+      </div>
+    </div>
+
+    <!-- ===== หน้า Dashboard (หัวหน้า) ===== -->
+    <div id="dashView" class="hidden">
+      <div class="dhead">
+        <h2 class="dh">📊 ภาพรวมสำหรับหัวหน้า</h2>
+        <div class="tabs" id="drange">
+          <button data-d="7" onclick="setRange(7,this)">7 วัน</button>
+          <button data-d="30" class="on" onclick="setRange(30,this)">30 วัน</button>
+          <button data-d="90" onclick="setRange(90,this)">90 วัน</button>
+          <button data-d="0" onclick="setRange(0,this)">ทั้งหมด</button>
+        </div>
+      </div>
+
+      <div id="dWait" class="empty hidden">กำลังโหลดข้อมูลทั้งหมด…</div>
+      <div id="dBody">
+      <div class="kpis" id="dKpis"></div>
+
+      <div class="dcard">
+        <div class="dtitle">เคสเข้าใหม่ตามเวลา · แยกช่องทาง</div>
+        <div class="legend" id="dLegend" style="margin-bottom:10px"></div>
+        <div class="bars" id="dTrend"></div>
+      </div>
+
+      <div class="dgrid2" style="margin-top:12px">
+        <div class="dcard" style="margin-top:0">
+          <div class="dtitle">เคสเข้าใหม่ แยกช่องทาง</div>
+          <div class="hbars" id="dChannel"></div>
+        </div>
+        <div class="dcard" style="margin-top:0">
+          <div class="dtitle">อัตราปิดการขาย แยกช่องทาง</div>
+          <div id="dConv"></div>
+        </div>
+      </div>
+
+      <div class="dcard">
+        <div class="dtitle">ผลลัพธ์แยกตามเพจ Facebook <span style="font-weight:400;color:var(--muted)">(เริ่มจดเพจตั้งแต่ v17 — เคสเก่ากว่านั้นขึ้น "ไม่ระบุเพจ")</span></div>
+        <div id="dFbPages"></div>
+      </div>
+
+      <div class="dgrid2" style="margin-top:12px">
+        <div class="dcard" style="margin-top:0">
+          <div class="dtitle">ลูกค้าใหม่ vs ลูกค้าเก่า <span style="font-weight:400;color:var(--muted)">(ใหม่ = ทักครั้งแรกในช่วงที่เลือก · ไม่นับกลุ่ม LINE)</span></div>
+          <div id="dNewOld"></div>
+        </div>
+        <div class="dcard" style="margin-top:0">
+          <div class="dtitle">เพื่อน LINE OA <span style="font-weight:400;color:var(--muted)">(คนกดแอด / บล็อก · เริ่มเก็บ v14)</span></div>
+          <div id="dFriends"></div>
+        </div>
+      </div>
+
+      <div class="dcard">
+        <div class="dtitle">งานในมือ แยกผู้รับผิดชอบ <span style="font-weight:400;color:var(--muted)">(ค้างตอบ / ปิดการขาย / รวม)</span></div>
+        <div class="hbars" id="dAssignee"></div>
+      </div>
+
+      <div class="dcard">
+        <div class="dtitle">เวลาตอบเฉลี่ย แยกช่องทาง · เฉพาะเวลาทำการ <span style="font-weight:400;color:var(--muted)">(เริ่มเก็บหลังอัปเดต v7)</span></div>
+        <div class="hbars" id="dResp"></div>
+      </div>
+
+      <div class="dgrid2" style="margin-top:12px">
+        <div class="dcard" style="margin-top:0">
+          <div class="dtitle">ตามโซน / พื้นที่ (Top 6)</div>
+          <div class="hbars" id="dZone"></div>
+        </div>
+        <div class="dcard" style="margin-top:0">
+          <div class="dtitle">ตามประเภทสินค้า</div>
+          <div class="hbars" id="dProduct"></div>
+        </div>
+      </div>
+
+      <div class="dcard">
+        <div class="dtitle">ช่วงเวลาที่ลูกค้าทักเข้ามา (รายชั่วโมง)</div>
+        <div class="bars hours" id="dHours"></div>
+      </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<!-- รายละเอียด / แก้ไขเคส -->
+<div id="modal" class="overlay hidden">
+  <div class="panel">
+    <h2 id="mTitle">รายละเอียดเคส</h2>
+    <input type="hidden" id="mKey">
+    <div id="mTabs" class="ctabs"></div>
+    <div class="grid2">
+      <div><label>ชื่อลูกค้า</label><input id="mName"></div>
+      <div><label>เบอร์โทร</label><input id="mPhone" inputmode="tel"></div>
+      <div><label>โซน / พื้นที่</label><input id="mZone" placeholder="เช่น เมืองนนท์"></div>
+      <div><label>ประเภทสินค้า</label>
+        <select id="mProduct"><option value="">— เลือก —</option><option>มุ้งจีบ</option><option>มุ้งลวด</option><option>มุ้งบานเลื่อน</option><option>มุ้งบานเปิด</option><option>กระจกอลูมิเนียม</option><option>อื่นๆ</option></select></div>
+    </div>
+    <label style="margin-top:14px">ผู้รับผิดชอบ <span style="font-weight:400;color:var(--muted)">(เพิ่มได้หลายคน)</span></label>
+    <div id="mAssignees" class="chips"></div>
+    <div class="assignrow">
+      <input id="mAssigneeInput" placeholder="พิมพ์ชื่อแล้วกดเพิ่ม" onkeydown="if(event.key==='Enter'){event.preventDefault();addAssigneeModal();}">
+      <button class="save" onclick="addAssigneeModal()">➕ เพิ่ม</button>
+      <button class="me" onclick="addMeModal()">รับเป็นของฉัน</button>
+    </div>
+    <label>โน้ต / สิ่งที่ลูกค้าต้องการ</label><textarea id="mNote" style="min-height:60px"></textarea>
+
+    <div id="mTextWrap" class="hidden">
+      <label style="margin-top:14px">ข้อความล่าสุดจากลูกค้า</label>
+      <div id="mText" class="ro"></div>
+    </div>
+
+    <div class="sizes-head">
+      <span class="lbl">📐 ขนาด (กว้าง × สูง, ซม.)</span>
+      <button class="addsize" onclick="addSizeRow();updateTotals()">+ เพิ่มช่อง</button>
+    </div>
+    <datalist id="styleOpts"><option>บานเลื่อน</option><option>บานเปิด</option><option>บานเฟี้ยม</option><option>มุ้งม้วน</option><option>ช่องติดตาย</option></datalist>
+    <div id="mSizes"></div>
+    <div id="mTotals" class="totals">รวม 0 ช่อง · 0.00 ตร.ม.</div>
+
+    <div class="err" id="mErr"></div>
+    <button class="btn" onclick="saveEdit()">บันทึกการแก้ไข</button>
+    <div class="statusbtns">
+      <button class="btn sb-done" onclick="setStatusFromModal('answered')">✅ ตอบแล้ว</button>
+      <button class="btn sb-won" onclick="setStatusFromModal('won')">💰 ปิดการขาย</button>
+      <button class="btn sb-lost" onclick="setStatusFromModal('lost')">✖ เสียลูกค้า</button>
+      <button class="btn sb-open" onclick="setStatusFromModal('open')">↩ เปิดค้างตอบ</button>
+    </div>
+    <button class="btn" style="margin-top:8px;width:100%;background:#fff;color:var(--accent);border:1px solid var(--accent)" onclick="splitCase()">+ แยกเป็นเคสใหม่ (ลูกค้าเดิม คนละเรื่อง)</button>
+    <button class="btn" style="margin-top:8px;width:100%;background:#fff;color:var(--red);border:1px solid #f0c9c9" onclick="removeCase()">ลบเคสนี้</button>
+    <button class="btn ghost" style="margin-top:8px;width:100%" onclick="closeModal()">ปิด</button>
+  </div>
+</div>
+
+<script>
+var PASS='', ME='', ROLE='', FILTER='open', FZONE='', FPROD='', FASSIGN='', DRANGE=30;
+var ROWS=[], CONF=null, BASE={server:0, local:0}, CUR_CONTACT='';
+var FRIENDS=[];   // รายการ follow/unfollow ของ LINE OA (backend ส่งมาเฉพาะ role boss — v14)
+var INBOUND_SNAPSHOT={}, SNAPSHOT_READY=false;
+var SELECTED={}, SELECTABLE={};   // การ์ดที่ติ๊กไว้ / การ์ดที่ติ๊กได้บนจอตอนนี้ (key = contact_key) — v25
+var SOUND_ENABLED=localStorage.getItem('pk_lead_sound')==='1', SOUND_CONTEXT=null;
+
+// เสียงเตือน: ต้องเปิด PK Dispatch ค้างไว้ (อยู่แท็บอื่นได้ ถ้าเปิดเสียงไว้ ระบบยังเช็กเคสใหม่ให้)
+function updateSoundButton(){
+  var btn=document.getElementById('soundBtn');
+  if(!btn) return;
+  btn.textContent=SOUND_ENABLED?(SOUND_CONTEXT?'🔔 เสียงเปิด':'🔔 เสียงเปิด · แตะเปิดใช้งาน'):'🔕 เสียงปิด';
+  btn.className='soundbtn'+(SOUND_ENABLED?' on':'');
+}
+function unlockSound(){
+  var AudioCtx=window.AudioContext||window.webkitAudioContext;
+  if(!AudioCtx) return;
+  if(!SOUND_CONTEXT) SOUND_CONTEXT=new AudioCtx();
+  if(SOUND_CONTEXT.state==='suspended') SOUND_CONTEXT.resume();
+}
+function toggleSound(){
+  if(SOUND_ENABLED && !SOUND_CONTEXT){ unlockSound(); updateSoundButton(); return; }
+  SOUND_ENABLED=!SOUND_ENABLED;
+  localStorage.setItem('pk_lead_sound', SOUND_ENABLED?'1':'0');
+  if(SOUND_ENABLED) unlockSound();
+  updateSoundButton();
+}
+function playInboundSound(){
+  if(!SOUND_ENABLED || !SOUND_CONTEXT || SOUND_CONTEXT.state!=='running') return;
+  var start=SOUND_CONTEXT.currentTime;
+  [0,0.16].forEach(function(delay){
+    var osc=SOUND_CONTEXT.createOscillator(), gain=SOUND_CONTEXT.createGain();
+    osc.type='sine'; osc.frequency.value=880;
+    gain.gain.setValueAtTime(0.0001,start+delay);
+    gain.gain.exponentialRampToValueAtTime(0.16,start+delay+0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001,start+delay+0.11);
+    osc.connect(gain); gain.connect(SOUND_CONTEXT.destination);
+    osc.start(start+delay); osc.stop(start+delay+0.12);
+  });
+}
+
+/* ================= [LEAD] เชื่อม PK Dispatch ================= */
+var API='https://pk-discord-relay.revenge2288.workers.dev/api';
+var GAS_URL='https://script.google.com/macros/s/AKfycbxAZJoOXEV2WzWvqVVC1ugUA3PUuJ0keBu-T03PtMFLG0jzEFV8e9Xt7DvbXWwRetv8/exec';
+var U=(function(){ try{ return JSON.parse(localStorage.getItem('pk_user')||'null'); }catch(e){ return null; } })();
+var LAST_WRITE=0, SLOW_UNTIL=0, LOAD_ALL=false, VIEW='ops', PARTIAL=true, OLDER=0, LOADING=0, LAST_LOAD=0, INFLIGHT=0, CHAIN={}, ALIAS_ASKED=false;
+// จำนวน args ของแต่ละคำสั่ง (ตัด PASS ของโค้ดเดิมทิ้ง) = DISPATCH_FN ใน Leadboard Code.gs
+var LEAD_FN={listCases:0,addCase:1,newCaseFromContact:1,updateCase:2,markAnswered:2,markAnsweredBulk:2,addAssigneeBulk:2,ackUnread:1,reopenCase:1,addAssignee:2,removeAssignee:2,deleteCase:1};
+function aliasKey(){ return 'pk_lead_me:'+U.username; }
+function myName(){ return String(U.name||U.username||'').replace(/,/g,' ').trim(); }
+async function gasCall(body){
+  var payload=JSON.stringify(Object.assign({username:U.username,token:U.token},body));
+  var r=await fetch(API,{method:'POST',redirect:'follow',headers:{'Content-Type':'application/json'},body:payload});
+  var txt=await r.text();
+  try{ return JSON.parse(txt); }catch(pe){
+    // [GASBLOCK] Google บล็อก IP Cloudflare → ยิงตรงเข้า GAS (เหมือน app.html / sales.html)
+    if(!/unusual traffic|CAPTCHA|\/sorry\/|Error 429/i.test(txt.slice(0,6000))) throw new Error('ระบบไม่ตอบ ลองใหม่อีกครั้ง');
+    var r2=await fetch(GAS_URL,{method:'POST',redirect:'follow',headers:{'Content-Type':'text/plain;charset=utf-8'},body:payload});
+    return r2.json();
+  }
+}
+// อ่านเคส: worker ก่อน · ยังไม่แชร์ชีต/พัง → GAS (ช้ากว่า แต่ใช้ได้) · เพิ่งบันทึก = ขออ่านสด ไม่เอาของที่จำไว้
+async function leadFetch(){
+  if(Date.now()>=SLOW_UNTIL){
+    var d=null, st=0;
+    try{
+      var ctl=new AbortController(), tm=setTimeout(function(){ ctl.abort(); },15000);
+      var r=await fetch(API.replace(/\/api$/,'/lead-list'),{method:'POST',signal:ctl.signal,headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({username:U.username,token:U.token,all:LOAD_ALL||VIEW==='dash',fresh:Date.now()-LAST_WRITE<60000})});
+      st=r.status; d=await r.json(); clearTimeout(tm);
+    }catch(e){ console.warn('[leads] /lead-list → GAS',e&&e.message); }
+    if(d&&d.ok){ shareBar(null); return d; }
+    if(st===401||st===403) throw new Error(d&&d.error||'ไม่มีสิทธิ์');
+    if(d&&d.code==='noshare'){ SLOW_UNTIL=Date.now()+300000; shareBar(d); }
+  }
+  var g=await gasCall({action:'pk_leadList'});
+  if(!g||!g.ok) throw new Error(g&&g.error||'โหลดไม่สำเร็จ');
+  return g;
+}
+// เขียน: เคสเดียวกันทำเรียงกัน (กดรับแล้วปล่อยเร็ว ๆ ต้องไม่สลับลำดับ) · คนละเคสทำพร้อมกันได้
+function leadWrite(fn,args){
+  var k=typeof args[0]==='string'?args[0]:'*';
+  INFLIGHT++;
+  var p=(CHAIN[k]||Promise.resolve()).catch(function(){}).then(function(){ return gasCall({action:'pk_leadDo',fn:fn,args:args}); }).then(function(d){
+    LAST_WRITE=Date.now();
+    if(!d||(!d.ok&&!d.failed)) throw new Error(d&&d.error||'บันทึกไม่สำเร็จ');   // bulk ที่ล้มบางเคส = คืนรายชื่อให้หน้าจอแจ้งเอง
+    return d;
+  });
+  CHAIN[k]=p;
+  var fin=function(){ INFLIGHT--; if(CHAIN[k]===p) delete CHAIN[k]; };
+  p.then(fin,fin);
+  return p;
+}
+// หน้าตาเดียวกับ google.script.run ของ Leadboard เดิม → โค้ดปุ่มทั้งหมดด้านล่างใช้ได้โดยไม่ต้องแก้
+function leadRun(){
+  var okF=null, failF=null, api={
+    withSuccessHandler:function(f){ okF=f; return api; }, withFailureHandler:function(f){ failF=f; return api; } };
+  Object.keys(LEAD_FN).forEach(function(fn){ api[fn]=function(){
+    var a=[].slice.call(arguments,0,LEAD_FN[fn]);
+    (fn==='listCases'?leadFetch():leadWrite(fn,a)).then(function(r){ if(okF) okF(r); }, function(e){ (failF||srvFail)(e); });
+  }; });
+  return api;
+}
+var google={script:{get run(){ return leadRun(); }}};
+window.addEventListener('beforeunload',function(e){ if(INFLIGHT){ e.preventDefault(); e.returnValue=''; } });
+
+// แถบบอกวิธีแชร์ชีต (ผู้จัดการเท่านั้น — worker ส่งอีเมลมาให้เฉพาะผู้จัดการ)
+function shareBar(d){
+  var b=document.getElementById('shareBar');
+  if(!d||!d.sa){ b.classList.add('hidden'); return; }
+  b.innerHTML='<b>กระดานยังโหลดแบบช้าอยู่</b> — แชร์ชีตให้ระบบอ่านไวครั้งเดียว แล้วจะเร็วเอง<br>'+
+    '1) <a href="https://docs.google.com/spreadsheets/d/'+encodeURIComponent(d.sheet)+'/edit" target="_blank" rel="noopener">เปิดชีตกระดานเคส</a> → กด "แชร์"<br>'+
+    '2) ใส่อีเมลนี้ <code>'+escHtml(d.sa)+'</code><br>3) เลือก "ผู้มีสิทธิ์อ่าน" แล้วกดแชร์ (ไม่ต้องส่งอีเมลแจ้ง)'+
+    '<div class="row"><button onclick="SLOW_UNTIL=0;load()">แชร์แล้ว ลองใหม่</button></div>';
+  b.classList.remove('hidden');
+}
+// ชื่อบนกระดาน: กระดานเดิมให้พิมพ์ชื่อเอง → เลือกครั้งแรกว่าเคยใช้ชื่อไหน เพื่อให้ "ของฉัน" และสถิติรายคนต่อเนื่อง
+function aliasOpen(force){
+  var b=document.getElementById('aliasBar'), names=distinctAssignees(), me=ME.toLowerCase();
+  if(!force){
+    if(ALIAS_ASKED) return; ALIAS_ASKED=true;
+    if(localStorage.getItem(aliasKey())||!names.length||names.some(function(n){ return n.toLowerCase()===me; })) return;
+  }
+  var mine=myName(), opts=[mine].concat(names.filter(function(n){ return n.toLowerCase()!==mine.toLowerCase(); }));
+  b.innerHTML='<b>คุณใช้ชื่อไหนบนกระดานเดิม?</b> เลือกให้ตรง เคสเก่าจะได้ขึ้นใน "ของฉัน" และสถิติไม่แยกเป็นสองชื่อ'+
+    '<div class="row"><select id="aliasSel">'+opts.map(function(n){ return '<option value="'+attr(n)+'"'+(n.toLowerCase()===me?' selected':'')+'>'+escHtml(n)+(n===mine?' (ชื่อใน PK Dispatch)':'')+'</option>'; }).join('')+
+    '</select><button onclick="aliasSave()">ใช้ชื่อนี้</button></div>';
+  b.classList.remove('hidden');
+}
+function aliasSave(){
+  ME=document.getElementById('aliasSel').value||myName();
+  try{ localStorage.setItem(aliasKey(),ME); }catch(e){}
+  document.getElementById('aliasBar').classList.add('hidden');
+  whoLabel(); populateFilters(); render();
+}
+function whoLabel(){ document.getElementById('who').textContent='👤 '+ME; }
+function boot(){
+  if(!U||!U.token||['office','manager'].indexOf(U.role)<0){
+    var d=document.getElementById('deny'); d.classList.remove('hidden');
+    d.innerHTML='<div class="big">'+(U&&U.token?'เฉพาะออฟฟิศและผู้จัดการ':'ยังไม่ได้เข้าสู่ระบบ')+'</div>'+(U&&U.token?'':'เปิดจาก PK Dispatch แล้วเข้าสู่ระบบก่อน');
+    return;
+  }
+  ME=localStorage.getItem(aliasKey())||myName(); ROLE=U.role==='manager'?'boss':'admin';
+  document.getElementById('app').classList.remove('hidden');
+  updateSoundButton(); applyRole(); load(); startLoops();
+}
+function shown(){   // แท็บนี้อยู่บนจอไหม (iframe ในแท็บที่ซ่อนอยู่ = ไม่มีพื้นที่)
+  if(document.hidden) return false;
+  try{ var f=window.frameElement; return !f||f.getClientRects().length>0; }catch(e){ return true; }
+}
+window.leadResume=function(){ if(CONF&&Date.now()-LAST_LOAD>10000) load(); };
+document.addEventListener('visibilitychange',function(){ if(U&&shown()) window.leadResume(); });
+window.addEventListener('load', boot);
+
+/* ---------- role / view switch ---------- */
+function applyRole(){
+  var boss=ROLE==='boss';
+  document.getElementById('nav').classList.toggle('hidden', !boss);
+  whoLabel();
+  showView('ops');   // ทุก role เริ่มที่หน้าปฏิบัติการ
+}
+function showView(v){
+  if(v==='dash' && ROLE!=='boss') v='ops';   // กันแอดมินสลับไป dashboard
+  var dash=(v==='dash'); VIEW=v;
+  if(dash&&PARTIAL&&CONF) load();   // Dashboard ต้องใช้ทุกเคส ไม่ใช่แค่ 30 วันล่าสุด
+  document.getElementById('opsView').classList.toggle('hidden', dash);
+  document.getElementById('dashView').classList.toggle('hidden', !dash);
+  document.querySelectorAll('#nav button').forEach(function(b){ b.classList.toggle('on', b.getAttribute('data-v')===v); });
+  if(dash) renderDashboard();
+}
+
+/* ---------- data ---------- */
+/* ---------- กัน "สถานะเด้งกลับ" ตอนกดหลายเคสพร้อมกัน (v24) ----------
+   ปัญหาเดิม: ทุกปุ่มยิง load() ของตัวเอง + มี auto-refresh ทุก 45 วิ
+   พอกดรัวๆ คำตอบของ load ที่ออกตัวไปตอนเคสหลังยังบันทึกไม่เสร็จ (หรือกลับมาสลับลำดับ)
+   จะเอาข้อมูล "ก่อนบันทึก" มาทับ ROWS ทั้งก้อน สถานะบนจอเลยเด้งกลับเป็น "ยังไม่ตอบ"
+   แก้ 3 ชั้น:
+     1) LOAD_SEQ/LOAD_APPLIED — ใส่ลำดับคำขอ ทิ้งคำตอบที่เก่ากว่าอันที่ apply ไปแล้ว
+     2) PENDING — จำ patch ของเคสที่ยังบันทึกไม่เสร็จ แล้วทาทับข้อมูลที่โหลดมาทุกครั้ง
+        (ทิ้ง patch ได้ต่อเมื่อมี load ที่ "ออกตัวหลังบันทึกเสร็จ" กลับมาแล้วเท่านั้น)
+     3) loadSoon() — รวบ load หลายนัดที่สั่งไล่ๆ กันให้เหลือนัดเดียว */
+var LOAD_SEQ=0, LOAD_APPLIED=0, LOAD_TIMER=null, PENDING={};
+
+// จดว่าเคสนี้กำลังบันทึกค่าอะไรอยู่ — คืนฟังก์ชันไว้เรียกตอนบันทึกเสร็จ/ล้ม
+function pendStart(caseKey, patch){
+  var p=PENDING[caseKey]||(PENDING[caseKey]={patch:{}, inflight:0, clearAfter:null});
+  for(var k in patch) p.patch[k]=patch[k];
+  p.inflight++; p.clearAfter=null;
+  var used=false;
+  return function(){
+    if(used) return; used=true;
+    if(--p.inflight<=0) p.clearAfter=LOAD_SEQ;   // load ที่ออกตัวไปแล้ว ณ ตอนนี้ยังถือว่าข้อมูลเก่า
+  };
+}
+function applyPending(){
+  Object.keys(PENDING).forEach(function(key){
+    var p=PENDING[key], r=findRow(key);
+    if(r) for(var k in p.patch) r[k]=p.patch[k];
+  });
+}
+function dropSettledPending(seq){
+  Object.keys(PENDING).forEach(function(key){
+    var p=PENDING[key];
+    if(p.inflight<=0 && p.clearAfter!==null && seq>p.clearAfter) delete PENDING[key];
+  });
+}
+function load(){
+  var seq=++LOAD_SEQ; LOADING++; LAST_LOAD=Date.now();
+  google.script.run.withSuccessHandler(function(res){ LOADING--; netFail(null); applyData(res, seq); }).withFailureHandler(function(e){ LOADING--; netFail(e); }).listCases();
+}
+function netFail(e){
+  var n=document.getElementById('sNet'); n.classList.toggle('hidden',!e); if(!e) return;
+  n.title=e.message||''; 
+  if(!CONF) document.getElementById('list').innerHTML='<div class="empty"><div class="big">โหลดเคสไม่สำเร็จ</div>'+escHtml(e.message||e)+'<br><br><button class="btn" onclick="load()">ลองใหม่</button></div>';
+}
+function loadSoon(){ clearTimeout(LOAD_TIMER); LOAD_TIMER=setTimeout(load, 500); }
+function applyData(res, seq){
+  if(seq===undefined) seq=++LOAD_SEQ;    // เรียกตรง (ล็อกอิน/ลบเคส/แยกเคส) — ถือเป็นข้อมูลล่าสุด
+  if(seq<=LOAD_APPLIED) return;          // คำตอบเก่ามาถึงช้า — ทิ้ง ไม่ให้ทับของใหม่
+  LOAD_APPLIED=seq;
+  var nextRows=res.rows||[], nextSnapshot={}, hasNewInbound=false;
+  PARTIAL=res.partial===true; OLDER=Number(res.older)||0;
+  // ชีตเก็บเบอร์เป็นตัวเลข 0 นำหน้าจึงหาย → เติมคืนตอนแสดง
+  nextRows.forEach(function(r){ r.phone=String(r.phone==null?'':r.phone); if(/^[1-9]\d{7,8}$/.test(r.phone)) r.phone='0'+r.phone; });
+  var recent=(Number(res.serverNow)||0)-10*60000;
+  nextRows.forEach(function(r){
+    var key=(r.case_key||'').toString(), inbound=r.last_inbound_at||'';
+    if(!key) return;
+    nextSnapshot[key]=inbound;
+    // เคสที่เพิ่งโหลดเพิ่ม (กดดูเคสเก่า/Dashboard) ไม่ใช่ข้อความใหม่ → นับเฉพาะที่ทักใน 10 นาที
+    if(SNAPSHOT_READY && (Date.parse(inbound)||0)>=recent && (!Object.prototype.hasOwnProperty.call(INBOUND_SNAPSHOT,key) ||
+        (Date.parse(inbound)||0)>(Date.parse(INBOUND_SNAPSHOT[key])||0))) hasNewInbound=true;
+  });
+  INBOUND_SNAPSHOT=nextSnapshot;
+  if(SNAPSHOT_READY && hasNewInbound) playInboundSound();
+  SNAPSHOT_READY=true;
+  ROWS=nextRows; CONF=res.config; if(res.role) ROLE=res.role;
+  FRIENDS=res.friends||[];
+  BASE.server=res.serverNow; BASE.local=Date.now();
+  applyPending();           // ทาทับด้วยค่าที่ยังบันทึกไม่เสร็จ — กันสถานะเด้งกลับ (v24)
+  dropSettledPending(seq);  // ตัวที่บันทึกเสร็จก่อน load รอบนี้ออกตัว ปล่อยได้แล้ว
+  populateFilters(); render(); aliasOpen(false);
+  if(ROLE==='boss' && !document.getElementById('dashView').classList.contains('hidden')) renderDashboard();
+}
+function serverNow(){ return BASE.server + (Date.now()-BASE.local); }
+
+/* ---------- SLA / เวลาเงียบ ---------- */
+/* v26: คิดเวลาไทยด้วยเลขล้วน (Asia/Bangkok = UTC+7 ไม่มี DST)
+   เดิมใช้ toLocaleString({timeZone}) ซึ่งช้ามาก (~55µs/ครั้ง) และ workingMinutes เรียกมันวันละ ~7 ครั้ง
+   × ทุกลูกค้า ทุก 10 วิ — ข้อมูล 200 เคส render ทีละ ~4 วิ หน้าเว็บค้างกดอะไรไม่ได้
+   ถ้าวันหน้าเปลี่ยน CONF.tz เป็นโซนที่มี DST ต้องกลับมาแก้ตรงนี้ */
+var BKK_OFFSET_MS=7*3600000, DAY_MS=86400000, HOUR_MS=3600000;
+// คืน Date ที่ getHours()/getDay()/... ในเครื่องผู้ใช้ = เวลาไทย (ใช้กับ Dashboard)
+function bkkDate(ms){ var u=new Date(ms+BKK_OFFSET_MS); return new Date(u.getUTCFullYear(),u.getUTCMonth(),u.getUTCDate(),u.getUTCHours(),u.getUTCMinutes(),u.getUTCSeconds()); }
+function dow(ms){ return new Date(ms+BKK_OFFSET_MS).getUTCDay(); }
+function workingMinutes(fromMs, toMs){
+  if(toMs<=fromMs) return 0;
+  var total=0;
+  // วนทีละวัน เริ่มจากเที่ยงคืน (เวลาไทย) ของวันแรก
+  for(var day=Math.floor((fromMs+BKK_OFFSET_MS)/DAY_MS)*DAY_MS-BKK_OFFSET_MS; day<toMs; day+=DAY_MS){
+    if(CONF.workDays.indexOf(dow(day))<0) continue;
+    var a=Math.max(fromMs, day+CONF.workStart*HOUR_MS), b=Math.min(toMs, day+CONF.workEnd*HOUR_MS);
+    if(b>a) total+=b-a;
+  }
+  return Math.floor(total/60000);
+}
+function isWorkingNow(){ var ms=serverNow(), h=bkkDate(ms).getHours(); return CONF.workDays.indexOf(dow(ms))>=0 && h>=CONF.workStart && h<CONF.workEnd; }
+function fmtDur(mins){
+  if(mins<1) return 'เพิ่งเข้า';
+  if(mins<60) return mins+' นาที';
+  var h=Math.floor(mins/60), m=mins%60;
+  if(h<24) return h+' ชม.'+(m?(' '+m+'น.'):'');
+  return Math.floor(h/24)+' วัน '+(h%24)+' ชม.';
+}
+
+/* ---------- sizes ---------- */
+function parseSizes(s){ try{ var a=JSON.parse(s||'[]'); return Array.isArray(a)?a:[]; }catch(e){ return []; } }
+function computeTotals(arr){
+  var pieces=0, sqm=0;
+  arr.forEach(function(z){
+    if(z.label||z.w||z.h||z.t) pieces++;
+    var w=parseFloat(z.w), h=parseFloat(z.h);
+    if(w>0 && h>0) sqm += (w*h)/10000;
+  });
+  return {pieces:pieces, sqm:sqm};
+}
+
+/* ---------- filters ---------- */
+function distinct(field){ var s={}; ROWS.forEach(function(r){ var v=(r[field]||'').toString().trim(); if(v) s[v]=1; }); return Object.keys(s).sort(); }
+function fillSel(id, opts, cur, allLabel){
+  var sel=document.getElementById(id);
+  if(cur && opts.indexOf(cur)<0) cur='';   // ค่าที่เลือกไว้ไม่มีในข้อมูลแล้ว (เคสถูกลบ/แก้) -> กลับเป็น "ทั้งหมด" กันกระดานว่างแบบงงๆ
+  sel.innerHTML='<option value="">'+allLabel+'</option>'+opts.map(function(o){return '<option'+(o===cur?' selected':'')+'>'+escHtml(o)+'</option>';}).join('');
+  sel.value=cur;
+  return cur;
+}
+// dropdown ผู้รับผิดชอบ: ทุกคน / ของฉัน / ยังไม่มีคนรับ / รายชื่อแต่ละคน
+function distinctAssignees(){ var s={}; ROWS.forEach(function(r){ assigneesOf(r).forEach(function(n){ s[n]=1; }); }); return Object.keys(s).sort(); }
+function fillAssigneeSel(){
+  var sel=document.getElementById('filterAssignee');
+  var me=ME.toLowerCase();
+  var names=distinctAssignees();
+  // ชื่อที่กรองไว้ไม่เหลือในข้อมูลแล้ว -> กลับเป็น "ทุกคน" (ค่าพิเศษ __me__/__none__ คงไว้)
+  if(FASSIGN && FASSIGN!=='__me__' && FASSIGN!=='__none__' && names.indexOf(FASSIGN)<0) FASSIGN='';
+  var html='<option value="">ทุกคน</option>'
+         +'<option value="__me__">👤 ของฉัน ('+escHtml(ME)+')</option>'
+         +'<option value="__none__">🙋 ยังไม่มีคนรับ</option>';
+  html+=names.filter(function(o){return o.toLowerCase()!==me;}).map(function(o){return '<option value="'+attr(o)+'">'+escHtml(o)+'</option>';}).join('');
+  sel.innerHTML=html;
+  sel.value=FASSIGN;
+  syncAssigneeStyle();
+}
+function syncAssigneeStyle(){
+  document.getElementById('filterAssignee').classList.toggle('mineon', FASSIGN==='__me__');
+}
+function populateFilters(){
+  fillAssigneeSel();
+  FZONE=fillSel('filterZone', distinct('zone'), FZONE, 'ทุกโซน');
+  FPROD=fillSel('filterProduct', distinct('product'), FPROD, 'ทุกสินค้า');
+}
+// เคสนี้ "ของฉัน" ไหม (ชื่อที่ล็อกอินอยู่ในลิสต์ผู้รับผิดชอบไหม — ไม่สนตัวพิมพ์)
+function parseAssignees(s){ return String(s||'').split(',').map(function(x){return x.trim();}).filter(String); }
+function joinAssignees(arr){ var seen={},out=[]; arr.forEach(function(n){ n=String(n||'').trim(); var k=n.toLowerCase(); if(n&&!seen[k]){seen[k]=1;out.push(n);} }); return out.join(', '); }
+function assigneesOf(r){ return parseAssignees(r.assignee); }
+function addLocal(cur,name){ return joinAssignees(parseAssignees(cur).concat([name])); }
+function removeLocal(cur,name){ var lc=String(name).toLowerCase(); return joinAssignees(parseAssignees(cur).filter(function(n){return n.toLowerCase()!==lc;})); }
+function isMine(r){ var me=ME.toLowerCase(); return assigneesOf(r).some(function(n){return n.toLowerCase()===me;}); }
+// เคสมาจากกลุ่ม LINE ไหม (contact_key ขึ้นต้น LINE:G)
+function isGroupContact(r){ return /^LINE:G/.test((r.contact_key||'').toString()); }
+
+/* ---------- render ---------- */
+function setFilter(f, el){ FILTER=f; document.querySelectorAll('#opsView .tabs button').forEach(function(b){b.classList.remove('on')}); el.classList.add('on'); render(); }
+function statusLabel(st){
+  if(st==='won') return {txt:'💰 ปิดการขาย', cls:'won'};
+  if(st==='lost') return {txt:'✖ เสียลูกค้า', cls:'lost'};
+  return {txt:'ตอบแล้ว', cls:'off'};
+}
+function channelMeta(ch){
+  var c=(ch||'').toString();
+  if(c==='LINE') return {icon:'💬',label:'LINE',cls:'LINE'};
+  if(c==='FB'||c==='Facebook') return {icon:'📘',label:'Facebook',cls:'FB'};
+  if(c==='โทร') return {icon:'📞',label:'โทร',cls:'phone'};
+  if(c==='Walk-in') return {icon:'🚶',label:'Walk-in',cls:'walk'};
+  return {icon:'💠',label:c||'อื่นๆ',cls:'other'};
+}
+function channelChip(ch){ var m=channelMeta(ch); return '<span class="chan '+m.cls+'">'+m.icon+' '+escHtml(m.label)+'</span>'; }
+
+function buildContacts(){
+  var map={}, order=[];
+  ROWS.forEach(function(r){
+    var k=(r.contact_key||'').toString().trim()||r.case_key;
+    if(!map[k]){ map[k]={key:k, cases:[]}; order.push(k); }
+    map[k].cases.push(r);
+  });
+  return {map:map, order:order};
+}
+function caseMetrics(r){
+  var mins=workingMinutes(Date.parse(r.last_inbound_at), serverNow());
+  var perSla=r.sla_minutes?Number(r.sla_minutes):CONF.slaMinutes;
+  var ratio=mins/perSla;
+  var level=r.status==='open'?(ratio>=1?'red':ratio>=0.5?'amber':'green'):'green';
+  return {mins:mins,ratio:ratio,level:level};
+}
+function pickActive(cases){
+  var open=cases.filter(function(r){return r.status==='open'});
+  if(open.length) return open.slice().sort(function(a,b){return caseMetrics(b).mins-caseMetrics(a).mins})[0];
+  return cases.slice().sort(function(a,b){return (Date.parse(b.updated_at)||0)-(Date.parse(a.updated_at)||0)})[0];
+}
+function render(){
+  SELECTABLE={};
+  renderBoard();
+  // การ์ดที่ติ๊กไว้แต่ไม่อยู่บนจอแล้ว (ตอบไปแล้ว/เปลี่ยนตัวกรอง) ตัดทิ้ง — กันกดตอบเคสที่มองไม่เห็น
+  Object.keys(SELECTED).forEach(function(k){ if(!SELECTABLE[k]) delete SELECTED[k]; });
+  updateBulkBar();
+  var od=document.getElementById('older'), show=PARTIAL&&OLDER>0&&(FILTER!=='open'||!!document.getElementById('q').value.trim());
+  od.classList.toggle('hidden',!show);
+  if(show) od.innerHTML='แสดงเคสที่ยังค้าง + 30 วันล่าสุด · มีเคสเก่ากว่านี้อีก '+OLDER+' เคส <button onclick="loadOlder(this)">โหลดทั้งหมด</button>';
+}
+function loadOlder(b){ LOAD_ALL=true; b.disabled=true; b.textContent='กำลังโหลด…'; load(); }
+function renderBoard(){
+  if(!CONF) return;
+  var q=document.getElementById('q').value.trim().toLowerCase();
+  var work=isWorkingNow();
+  var built=buildContacts();
+  var contacts=built.order.map(function(k){
+    var c=built.map[k];
+    var active=pickActive(c.cases);
+    var hasOpen=c.cases.some(function(r){return r.status==='open'});
+    var hasUnread=c.cases.some(function(r){return !!r.unread_at;});
+    return {key:k, cases:c.cases, active:active, hasOpen:hasOpen, hasUnread:hasUnread, m:caseMetrics(active)};
+  });
+
+  var openC=contacts.filter(function(x){return x.hasOpen});
+  var overC=openC.filter(function(x){return x.m.ratio>=1});
+  var unreadC=contacts.filter(function(x){return x.hasUnread});
+  var eo=document.getElementById('sOpen'); eo.textContent='ค้างตอบ '+openC.length; eo.className='pill '+(openC.length?'':'dim');
+  var ev=document.getElementById('sOver'); ev.textContent='เกิน SLA '+overC.length; ev.className='pill '+(overC.length?'red':'dim');
+  var eu=document.getElementById('sUnread'); eu.textContent='💬 ข้อความใหม่ '+unreadC.length; eu.className='pill unread'+(unreadC.length?'':' hidden');
+  document.getElementById('sOff').classList.toggle('hidden', work);
+
+  // ตัวกรองพื้นฐาน (สถานะ/โซน/สินค้า/ค้นหา) — ยังไม่รวมตัวกรองผู้รับผิดชอบ
+  function passBase(x){
+    if(FILTER==='open' && !(x.hasOpen||x.hasUnread)) return false;
+    if(FILTER==='answered' && (x.hasOpen||x.hasUnread)) return false;
+    if(FZONE && !x.cases.some(function(r){return (r.zone||'')===FZONE})) return false;
+    if(FPROD && !x.cases.some(function(r){return (r.product||'')===FPROD})) return false;
+    if(q){
+      var hit=x.cases.some(function(r){
+        var hay=((r.customer||'')+' '+(r.phone||'')+' '+(r.last_text||'')+' '+(r.note||'')+' '+(r.zone||'')+' '+(r.product||'')+' '+(r.assignee||'')).toLowerCase();
+        return hay.indexOf(q)>=0;
+      });
+      if(!hit) return false;
+    }
+    return true;
+  }
+  var base=contacts.filter(passBase);
+  var box=document.getElementById('list');
+
+  // ===== โหมด "ของฉัน": แยก 2 ส่วน — งานของฉัน + ยังไม่มีคนรับ (ให้เลือกรับ) =====
+  if(FASSIGN==='__me__'){
+    var mine=base.filter(function(x){return x.cases.some(isMine);}).sort(sortByRealTime);
+    // งานที่ยังไม่มีคนรับ (เปิดอยู่) — โชว์ให้กดรับ ยกเว้นตอนดูแท็บ "ปิดแล้ว"
+    var grab=(FILTER==='answered')?[]:base.filter(function(x){ return !x.cases.some(isMine) && hasOpenUnassigned(x); }).sort(sortByRealTime);
+    if(!mine.length && !grab.length){ box.innerHTML=emptyBox('ยังไม่มีงานของคุณ และไม่มีงานค้างที่รอคนรับ 👍'); return; }
+    var html=sectionHtml('👤 งานของฉัน', mine.length, '');
+    html+=mine.length?mine.map(cardHtml).join(''):'<div class="empty" style="padding:16px 8px">ยังไม่มีงานที่เป็นของคุณ</div>';
+    if(grab.length) html+=sectionHtml('🙋 ยังไม่มีคนรับ — กดรับได้เลย', grab.length, 'claim')+grab.map(cardHtml).join('');
+    box.innerHTML=html;
+    return;
+  }
+
+  // ===== โหมดอื่น (ทุกคน / ยังไม่มีคนรับ / ระบุชื่อ) — ส่วนเดียว =====
+  var view=base.filter(function(x){
+    if(FASSIGN==='') return true;
+    if(FASSIGN==='__none__') return hasOpenUnassigned(x);
+    var f=FASSIGN.toLowerCase();
+    return x.cases.some(function(r){return assigneesOf(r).some(function(n){return n.toLowerCase()===f;});});
+  }).sort(sortByRealTime);
+
+  if(!view.length){
+    var emptyMsg=(FASSIGN==='__none__')?'ไม่มีเคสค้างที่ยังไม่มีคนรับ 👍'
+                 :(FILTER==='open'?'เคลียร์หมดแล้ว 👍 ลูกค้าทักมาใหม่จะเด้งขึ้นที่นี่':'');
+    box.innerHTML=emptyBox(emptyMsg);
+    return;
+  }
+  box.innerHTML=view.map(cardHtml).join('');
+}
+
+// เรียงตามเวลาจริง: ต้องจัดการ -> รอนานสุด (last_inbound เก่าสุด) อยู่บน · ปิดแล้วจริงๆ -> ล่าสุดอยู่บน
+function sortByRealTime(a,b){
+  var aNeeds=a.hasOpen||a.hasUnread, bNeeds=b.hasOpen||b.hasUnread;
+  if(aNeeds!==bNeeds) return aNeeds?-1:1;
+  if(aNeeds) return (Date.parse(a.active.last_inbound_at)||0)-(Date.parse(b.active.last_inbound_at)||0);
+  return (Date.parse(b.active.updated_at)||0)-(Date.parse(a.active.updated_at)||0);
+}
+function hasOpenUnassigned(x){ return x.cases.some(function(r){ return r.status==='open' && !(r.assignee||'').toString().trim(); }); }
+function sectionHtml(title, cnt, cls){ return '<div class="sec'+(cls?(' '+cls):'')+'">'+title+'<span class="cnt">'+cnt+'</span></div>'; }
+function emptyBox(msg){ return '<div class="empty"><div class="big">ไม่มีเคสในมุมมองนี้</div>'+(msg||'')+'</div>'; }
+
+// สร้าง HTML การ์ดเคส 1 ใบ
+function cardHtml(x){
+  var r=x.active, ch=r.channel||'', disp=r.customer||r.phone||(isGroupContact(r)?'กลุ่ม LINE':'(ไม่มีชื่อ)');
+  var cnt=x.cases.length, openCnt=x.cases.filter(function(c){return c.status==='open'}).length;
+  var live=(x.hasOpen&&x.m.level==='red'&&isWorkingNow())?' live':'';
+  var timerCls, timerTxt;
+  if(x.hasOpen){ timerCls=x.m.level; timerTxt=isWorkingNow()?'เงียบ '+fmtDur(x.m.mins):'พัก (นอกเวลา)'; }
+  else { var slb=statusLabel(r.status); timerCls=slb.cls; timerTxt=slb.txt; }
+  // ปุ่มผู้รับผิดชอบ: ของฉัน -> ปล่อย / ไม่ใช่ของฉัน -> รับเคส
+  var assignBtn=x.hasOpen?(isMine(r)
+      ?'<button class="release" onclick="release(\''+esc(r.case_key)+'\')">ปล่อย</button>'
+      :'<button class="claim" onclick="claim(\''+esc(r.case_key)+'\')">🙋 รับเคส</button>'):'';
+  var doneBtn=x.hasOpen?'<button class="done" onclick="answer(\''+esc(r.case_key)+'\')">ตอบแล้ว</button>':'';
+  // ไม่มีเคสเปิด แต่มีข้อความใหม่ค้าง -> ให้ปุ่มเคลียร์ธงได้จากการ์ดเลย (v24)
+  // เดิมการ์ดแบบนี้ไม่มีปุ่มอะไรเลย เลยติดอยู่แท็บ "ค้างตอบ" ออกไม่ได้
+  var ackBtn=(!x.hasOpen&&x.hasUnread)?'<button class="done" onclick="ackCase(\''+esc(r.case_key)+'\')">✓ รับทราบ</button>':'';
+  var btns=assignBtn+doneBtn+ackBtn;
+  var text=r.last_text||r.note||'';
+  var t=computeTotals(parseSizes(r.sizes));
+  var meta=[];
+  if(cnt>1) meta.push('<span class="chip multi">🗂 '+cnt+' งาน'+(openCnt>1?(' · เปิด '+openCnt):'')+'</span>');
+  if(r.page) meta.push('<span class="chip FB">📄 '+escHtml(r.page)+'</span>');  // ชื่อเพจ FB ที่ถูกทัก (v17)
+  if(r.zone) meta.push('<span class="chip zone">📍 '+escHtml(r.zone)+'</span>');
+  if(r.product) meta.push('<span class="chip prod">'+escHtml(r.product)+'</span>');
+  if(r.phone) meta.push('<span>📞 '+escHtml(r.phone)+'</span>');
+  assigneesOf(r).forEach(function(n){ var mine=n.toLowerCase()===ME.toLowerCase(); meta.push('<span'+(mine?' class="chip mine"':'')+'>👤 '+escHtml(n)+'</span>'); });
+  if(t.pieces) meta.push('<span class="chip size">📐 '+t.pieces+' ช่อง · '+t.sqm.toFixed(2)+' ตร.ม.</span>');
+  var grpChip=isGroupContact(r)?'<span class="chip grp">👥 กลุ่ม</span>':'';
+  var unreadChip=(!x.hasOpen&&x.hasUnread)?'<span class="chip unread">💬 ข้อความใหม่</span>':'';
+  // ติ๊กเลือกได้เฉพาะการ์ดที่มีปุ่ม "ตอบแล้ว" (มีเคสเปิด) — v25
+  var pick='', sel=false;
+  if(x.hasOpen){
+    SELECTABLE[x.key]=1; sel=!!SELECTED[x.key];
+    pick='<input type="checkbox" class="pick" title="เลือกการ์ดนี้"'+(sel?' checked':'')+' onclick="event.stopPropagation()" onchange="toggleSelect(\''+esc(x.key)+'\', this.checked)">';
+  }
+  return '<div class="case '+(x.hasOpen?x.m.level:(x.hasUnread?'unread':''))+(sel?' sel':'')+'">'+
+    '<div class="main" onclick="openContact(\''+esc(x.key)+'\')">'+
+      '<div class="name">'+pick+escHtml(disp)+channelChip(ch)+grpChip+'</div>'+
+      (text?'<div class="text">'+escHtml(text)+'</div>':'')+
+      (meta.length?'<div class="meta">'+meta.join('')+'</div>':'')+
+    '</div>'+
+    '<div class="right">'+
+      '<div class="statusline">'+unreadChip+'<span class="timer '+timerCls+live+'">'+timerTxt+'</span></div>'+
+      '<div class="rowbtns">'+btns+'</div>'+
+    '</div>'+
+  '</div>';
+}
+
+/* =========================================================
+   DASHBOARD (หัวหน้าเท่านั้น) — คำนวณจาก ROWS ที่โหลดมาแล้ว
+   ========================================================= */
+var CHAN_ORDER=['LINE','FB','โทร','Walk-in','อื่นๆ'];
+var CHAN_COLORS={'LINE':'#06c755','FB':'#0866ff','โทร':'#475569','Walk-in':'#7c3aed','อื่นๆ':'#94a3b8'};
+function chanKey(ch){ var c=(ch||'').toString().trim(); if(c==='Facebook') return 'FB'; return (CHAN_ORDER.indexOf(c)>=0)?c:'อื่นๆ'; }
+function chanColor(k){ return CHAN_COLORS[k]||'#94a3b8'; }
+function chanLabel(k){ return k==='FB'?'Facebook':k; }
+function pad2(n){ return (n<10?'0':'')+n; }
+
+function setRange(d, el){
+  DRANGE=Number(d);
+  document.querySelectorAll('#drange button').forEach(function(b){b.classList.remove('on')});
+  el.classList.add('on'); renderDashboard();
+}
+function rowsInRange(){
+  if(DRANGE===0) return ROWS.slice();
+  var cut=serverNow()-DRANGE*86400000;
+  return ROWS.filter(function(r){ return (Date.parse(r.first_seen_at)||0)>=cut; });
+}
+function renderDashboard(){
+  var wait=!CONF||PARTIAL;   // ข้อมูลยังไม่ครบ = ห้ามโชว์ตัวเลข
+  document.getElementById('dWait').classList.toggle('hidden',!wait);
+  document.getElementById('dBody').classList.toggle('hidden',wait);
+  if(wait) return;
+  var rows=rowsInRange();
+  paintKpis(rows);
+  paintTrend(rows);
+  paintChannel(rows);
+  paintConversion(rows);
+  paintFbPages(rows);
+  paintNewOld(rows);
+  paintFriends();
+  paintAssignee(rows);
+  paintResponse(rows);
+  paintBreakdown(rows,'zone','dZone');
+  paintBreakdown(rows,'product','dProduct');
+  paintHours(rows);
+}
+
+function paintKpis(rows){
+  var won=0,lost=0,sla=0;
+  rows.forEach(function(r){
+    if(r.status==='won')won++; else if(r.status==='lost')lost++;
+    // นับจาก sla_hit_at (v13 — จดครั้งแรกที่เกิน ไม่ถูกเคลียร์) · alerted_at คือ fallback ของข้อมูลเก่า
+    if(String(r.sla_hit_at||r.alerted_at||'').trim())sla++;
+  });
+  var conv=(won+lost)?Math.round(won/(won+lost)*100):0;
+  var cards=[
+    {n:rows.length,l:'เคสเข้าใหม่'},
+    {n:won,l:'💰 ปิดการขาย'},
+    {n:lost,l:'เสียลูกค้า'},
+    {n:conv+'%',l:'อัตราปิดการขาย'},
+    {n:sla,l:'เคยเกิน SLA'}
+  ];
+  document.getElementById('dKpis').innerHTML=cards.map(function(c){
+    return '<div class="kpi"><div class="n">'+c.n+'</div><div class="l">'+c.l+'</div></div>';
+  }).join('');
+}
+
+/* ----- trend (stacked bars แยกช่องทาง) ----- */
+function genBuckets(startMs,endMs,mode){
+  var out=[], guard=0;
+  if(mode==='month'){
+    var d=bkkDate(startMs); d.setDate(1); d.setHours(0,0,0,0);
+    var ed=bkkDate(endMs);
+    while((d.getFullYear()<ed.getFullYear() || (d.getFullYear()===ed.getFullYear()&&d.getMonth()<=ed.getMonth())) && guard++<200){
+      out.push({key:d.getFullYear()+'-'+pad2(d.getMonth()+1), label:(d.getMonth()+1)+'/'+String(d.getFullYear()+543).slice(-2)});
+      d.setMonth(d.getMonth()+1);
+    }
+  } else if(mode==='week'){
+    var d=bkkDate(startMs); var day=(d.getDay()+6)%7; d.setDate(d.getDate()-day); d.setHours(0,0,0,0);
+    while(d.getTime()<=endMs && guard++<200){
+      out.push({key:d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate()), label:d.getDate()+'/'+(d.getMonth()+1)});
+      d.setDate(d.getDate()+7);
+    }
+  } else {
+    var d=bkkDate(startMs); d.setHours(0,0,0,0);
+    var end=bkkDate(endMs); end.setHours(0,0,0,0);
+    while(d.getTime()<=end.getTime() && guard++<400){
+      out.push({key:d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate()), label:d.getDate()+'/'+(d.getMonth()+1)});
+      d.setDate(d.getDate()+1);
+    }
+  }
+  return out;
+}
+function bucketKeyOf(ms,mode){
+  var d=bkkDate(ms);
+  if(mode==='month') return d.getFullYear()+'-'+pad2(d.getMonth()+1);
+  if(mode==='week'){ var day=(d.getDay()+6)%7; var w=new Date(d); w.setDate(d.getDate()-day); return w.getFullYear()+'-'+pad2(w.getMonth()+1)+'-'+pad2(w.getDate()); }
+  return d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());
+}
+function paintTrend(rows){
+  var startMs, mode;
+  if(DRANGE===0){
+    var minT=Infinity;
+    rows.forEach(function(r){ var t=Date.parse(r.first_seen_at)||0; if(t&&t<minT)minT=t; });
+    startMs=(minT===Infinity)?serverNow():minT;
+    var spanDays=Math.ceil((serverNow()-startMs)/86400000);
+    mode=spanDays<=31?'day':spanDays<=120?'week':'month';
+  } else {
+    startMs=serverNow()-DRANGE*86400000;
+    mode=DRANGE<=31?'day':DRANGE<=120?'week':'month';
+  }
+  var buckets=genBuckets(startMs, serverNow(), mode);
+  var idx={}; buckets.forEach(function(b,i){ b.seg={}; idx[b.key]=i; });
+  rows.forEach(function(r){
+    var t=Date.parse(r.first_seen_at)||0; if(!t)return;
+    var i=idx[bucketKeyOf(t,mode)]; if(i===undefined)return;
+    var ck=chanKey(r.channel); buckets[i].seg[ck]=(buckets[i].seg[ck]||0)+1;
+  });
+  var max=0;
+  buckets.forEach(function(b){ var s=0; CHAN_ORDER.forEach(function(c){s+=b.seg[c]||0}); b.total=s; if(s>max)max=s; });
+
+  var present=CHAN_ORDER.filter(function(c){ return buckets.some(function(b){return b.seg[c]}); });
+  document.getElementById('dLegend').innerHTML=present.map(function(c){
+    return '<span><span class="ldot" style="background:'+chanColor(c)+'"></span>'+escHtml(chanLabel(c))+'</span>';
+  }).join('');
+
+  var box=document.getElementById('dTrend');
+  if(!max){ box.innerHTML='<div class="dempty">ยังไม่มีข้อมูลในช่วงนี้</div>'; return; }
+  var H=140, n=buckets.length, step=Math.max(1,Math.ceil(n/10));
+  box.innerHTML=buckets.map(function(b,i){
+    var segs=CHAN_ORDER.filter(function(c){return b.seg[c]}).map(function(c){
+      var hpx=Math.max(2,Math.round((b.seg[c]/max)*H));
+      return '<div class="bseg" style="height:'+hpx+'px;background:'+chanColor(c)+'" title="'+escHtml(chanLabel(c))+': '+b.seg[c]+'"></div>';
+    }).join('');
+    var showLabel=(i%step===0)||(i===n-1);
+    return '<div class="bcol">'+
+      '<div class="bcount">'+(b.total||'')+'</div>'+
+      '<div class="bstack">'+segs+'</div>'+
+      '<div class="blabel">'+(showLabel?escHtml(b.label):'')+'</div>'+
+    '</div>';
+  }).join('');
+}
+
+/* ----- horizontal bars (ช่องทาง / โซน / สินค้า) ----- */
+function paintHRows(elId, items){
+  var box=document.getElementById(elId);
+  if(!items.length){ box.innerHTML='<div class="dempty">ยังไม่มีข้อมูล</div>'; return; }
+  var max=items.reduce(function(m,x){return Math.max(m,x.val)},0)||1;
+  box.innerHTML=items.map(function(x){
+    var pct=Math.round(x.val/max*100);
+    return '<div class="hrow"><div class="hname">'+escHtml(x.name)+'</div>'+
+      '<div class="htrack"><div class="hfill" style="width:'+pct+'%;background:'+x.color+'"></div></div>'+
+      '<div class="hval">'+x.val+'</div></div>';
+  }).join('');
+}
+function paintChannel(rows){
+  var cnt={}; rows.forEach(function(r){ var k=chanKey(r.channel); cnt[k]=(cnt[k]||0)+1; });
+  var arr=CHAN_ORDER.filter(function(c){return cnt[c]}).map(function(c){return {k:c,v:cnt[c]}});
+  arr.sort(function(a,b){return b.v-a.v});
+  paintHRows('dChannel', arr.map(function(x){ return {name:chanLabel(x.k), val:x.v, color:chanColor(x.k)}; }));
+}
+function paintBreakdown(rows, field, elId){
+  var cnt={}; rows.forEach(function(r){ var v=(r[field]||'').toString().trim(); if(v)cnt[v]=(cnt[v]||0)+1; });
+  var arr=Object.keys(cnt).map(function(k){return {name:k,val:cnt[k]}})
+            .sort(function(a,b){return b.val-a.val}).slice(0,6);
+  paintHRows(elId, arr.map(function(x){ return {name:x.name, val:x.val, color:'var(--accent)'}; }));
+}
+
+/* ----- งานในมือ แยกผู้รับผิดชอบ (ค้างตอบ / ปิดการขาย / รวม) ----- */
+function paintAssignee(rows){
+  var g={};
+  rows.forEach(function(r){
+    var names=assigneesOf(r);
+    if(!names.length) names=['(ยังไม่มีคนรับ)'];
+    names.forEach(function(k){
+      if(!g[k])g[k]={open:0,won:0,total:0};
+      g[k].total++;
+      if(r.status==='open')g[k].open++;
+      if(r.status==='won')g[k].won++;
+    });
+  });
+  var arr=Object.keys(g).map(function(k){return {name:k,o:g[k].open,w:g[k].won,t:g[k].total}})
+            .sort(function(a,b){return b.t-a.t}).slice(0,8);
+  var box=document.getElementById('dAssignee');
+  if(!arr.length){ box.innerHTML='<div class="dempty">ยังไม่มีข้อมูล</div>'; return; }
+  var max=arr.reduce(function(m,x){return Math.max(m,x.t)},0)||1;
+  box.innerHTML=arr.map(function(x){
+    var pct=Math.round(x.t/max*100);
+    return '<div class="hrow wide"><div class="hname">'+escHtml(x.name)+'</div>'+
+      '<div class="htrack"><div class="hfill" style="width:'+pct+'%;background:var(--accent)"></div></div>'+
+      '<div class="hval">'+x.t+' <span style="font-weight:500;color:var(--muted)">(ค้าง '+x.o+' · 💰'+x.w+')</span></div></div>';
+  }).join('');
+}
+
+/* ----- conversion ต่อช่องทาง ----- */
+function paintConversion(rows){
+  var g={};
+  rows.forEach(function(r){
+    var k=chanKey(r.channel); if(!g[k])g[k]={won:0,lost:0,other:0};
+    if(r.status==='won')g[k].won++; else if(r.status==='lost')g[k].lost++; else g[k].other++;
+  });
+  var keys=CHAN_ORDER.filter(function(c){return g[c]});
+  var box=document.getElementById('dConv');
+  if(!keys.length){ box.innerHTML='<div class="dempty">ยังไม่มีข้อมูล</div>'; return; }
+  function seg(v,tot,color){ return v?'<div class="cseg" style="width:'+(v/tot*100)+'%;background:'+color+'"></div>':''; }
+  box.innerHTML=keys.map(function(k){
+    var x=g[k], tot=x.won+x.lost+x.other, decided=x.won+x.lost;
+    var conv=decided?Math.round(x.won/decided*100):0;
+    return '<div class="crow">'+
+      '<div class="chead"><span><span class="ldot" style="background:'+chanColor(k)+'"></span>'+escHtml(chanLabel(k))+' ('+tot+')</span>'+
+        '<span style="font-weight:700;color:var(--green)">ปิดได้ '+conv+'%</span></div>'+
+      '<div class="cbar">'+seg(x.won,tot,'#16a34a')+seg(x.lost,tot,'#dc2626')+seg(x.other,tot,'#cbd1da')+'</div>'+
+    '</div>';
+  }).join('')+
+  '<div class="legend" style="margin-top:8px">'+
+    '<span><span class="ldot" style="background:#16a34a"></span>ปิดการขาย</span>'+
+    '<span><span class="ldot" style="background:#dc2626"></span>เสีย</span>'+
+    '<span><span class="ldot" style="background:#cbd1da"></span>ยังไม่ปิด</span></div>';
+}
+
+/* ----- ผลลัพธ์แยกตามเพจ Facebook (v21) -----
+ * นับเฉพาะเคส FB · จัดกลุ่มตามคอลัมน์ page (จดตั้งแต่ v17) · เคสเก่าไม่มีข้อมูลเพจ = "ไม่ระบุเพจ" */
+function paintFbPages(rows){
+  var box=document.getElementById('dFbPages');
+  var g={};
+  rows.forEach(function(r){
+    if(chanKey(r.channel)!=='FB') return;
+    var p=(r.page||'').toString().trim()||'(ไม่ระบุเพจ)';
+    if(!g[p])g[p]={total:0,open:0,won:0,lost:0,other:0};
+    g[p].total++;
+    if(r.status==='open')g[p].open++;
+    else if(r.status==='won')g[p].won++;
+    else if(r.status==='lost')g[p].lost++;
+    else g[p].other++;
+  });
+  var keys=Object.keys(g).sort(function(a,b){return g[b].total-g[a].total});
+  if(!keys.length){ box.innerHTML='<div class="dempty">ยังไม่มีเคสจาก Facebook ในช่วงนี้</div>'; return; }
+  function seg(v,tot,color){ return v?'<div class="cseg" style="width:'+(v/tot*100)+'%;background:'+color+'"></div>':''; }
+  box.innerHTML=keys.map(function(p){
+    var x=g[p], decided=x.won+x.lost, conv=decided?Math.round(x.won/decided*100):0;
+    return '<div class="crow">'+
+      '<div class="chead"><span>📄 '+escHtml(p)+' ('+x.total+')</span>'+
+        '<span><b style="color:#b45309">ค้าง '+x.open+'</b><span style="color:var(--muted)"> · 💰 '+x.won+' · ปิดได้ '+conv+'%</span></span></div>'+
+      '<div class="cbar">'+seg(x.won,x.total,'#16a34a')+seg(x.lost,x.total,'#dc2626')+seg(x.open,x.total,'#f59e0b')+seg(x.other,x.total,'#cbd1da')+'</div>'+
+    '</div>';
+  }).join('')+
+  '<div class="legend" style="margin-top:8px">'+
+    '<span><span class="ldot" style="background:#16a34a"></span>ปิดการขาย</span>'+
+    '<span><span class="ldot" style="background:#dc2626"></span>เสีย</span>'+
+    '<span><span class="ldot" style="background:#f59e0b"></span>ค้างตอบ</span>'+
+    '<span><span class="ldot" style="background:#cbd1da"></span>ตอบแล้ว</span></div>';
+}
+
+/* ----- ลูกค้าใหม่ vs ลูกค้าเก่า แยกช่องทาง (v14) -----
+ * นับเป็น "ราย" (contact) ไม่ใช่รายเคส · ใหม่ = ทักครั้งแรกสุดอยู่ในช่วงที่เลือก
+ * เก่า = เคยทักมาก่อนหน้าช่วงนี้แล้วกลับมาอีก · ไม่นับกลุ่ม LINE (เธรดทีม ไม่ใช่ลูกค้า) */
+function paintNewOld(rows){
+  var box=document.getElementById('dNewOld');
+  // เวลาทักครั้งแรกสุดของแต่ละ contact — ต้องดูจากข้อมูลทั้งหมด (ROWS) ไม่ใช่แค่ช่วงที่เลือก
+  var first={};
+  ROWS.forEach(function(r){
+    var k=(r.contact_key||'').toString().trim()||r.case_key;
+    var t=Date.parse(r.first_seen_at)||0; if(!t)return;
+    if(first[k]===undefined || t<first[k]) first[k]=t;
+  });
+  var cut=(DRANGE===0)?0:serverNow()-DRANGE*86400000;
+  var g={}, seen={};
+  rows.forEach(function(r){
+    if(isGroupContact(r)) return;
+    var k=(r.contact_key||'').toString().trim()||r.case_key;
+    if(seen[k]) return; seen[k]=1;
+    var c=chanKey(r.channel);
+    if(!g[c]) g[c]={nw:0,old:0};
+    if((first[k]||0)>=cut) g[c].nw++; else g[c].old++;
+  });
+  var keys=CHAN_ORDER.filter(function(c){return g[c]});
+  if(!keys.length){ box.innerHTML='<div class="dempty">ยังไม่มีข้อมูลในช่วงนี้</div>'; return; }
+  function seg(v,tot,color){ return v?'<div class="cseg" style="width:'+(v/tot*100)+'%;background:'+color+'"></div>':''; }
+  box.innerHTML=keys.map(function(c){
+    var x=g[c], tot=x.nw+x.old;
+    return '<div class="crow">'+
+      '<div class="chead"><span><span class="ldot" style="background:'+chanColor(c)+'"></span>'+escHtml(chanLabel(c))+' ('+tot+')</span>'+
+        '<span><b style="color:var(--accent)">ใหม่ '+x.nw+'</b><span style="color:var(--muted)"> · เก่า '+x.old+'</span></span></div>'+
+      '<div class="cbar">'+seg(x.nw,tot,'#4f46e5')+seg(x.old,tot,'#cbd1da')+'</div>'+
+    '</div>';
+  }).join('')+
+  '<div class="legend" style="margin-top:8px">'+
+    '<span><span class="ldot" style="background:#4f46e5"></span>ลูกค้าใหม่</span>'+
+    '<span><span class="ldot" style="background:#cbd1da"></span>ลูกค้าเก่ากลับมา</span></div>'+
+  (DRANGE===0?'<div style="font-size:11.5px;color:var(--muted);margin-top:6px">ช่วง "ทั้งหมด" ลูกค้าทุกรายนับเป็นใหม่ — เลือก 7/30/90 วัน เพื่อเทียบใหม่/เก่า</div>':'');
+}
+
+/* ----- เพื่อน LINE OA: คนกดแอด (follow) / บล็อก-เลิกติดตาม (unfollow) — v14 ----- */
+function paintFriends(){
+  var box=document.getElementById('dFriends');
+  if(!FRIENDS.length){ box.innerHTML='<div class="dempty">ยังไม่มีข้อมูล — ระบบเริ่มจดตอนมีคนแอด/บล็อก OA หลังอัปเดต v14</div>'; return; }
+  var cut=(DRANGE===0)?0:serverNow()-DRANGE*86400000;
+  var f=0,u=0;
+  FRIENDS.forEach(function(x){
+    var t=Date.parse(x.ts)||0; if(t<cut) return;
+    if(x.event==='follow') f++; else if(x.event==='unfollow') u++;
+  });
+  var net=f-u;
+  box.innerHTML='<div class="kpis" style="grid-template-columns:repeat(3,1fr);margin-bottom:0">'+
+    '<div class="kpi"><div class="n" style="color:var(--green)">+'+f+'</div><div class="l">แอดเพื่อนใหม่</div></div>'+
+    '<div class="kpi"><div class="n" style="color:var(--red)">−'+u+'</div><div class="l">บล็อก/เลิกติดตาม</div></div>'+
+    '<div class="kpi"><div class="n">'+(net>0?'+':'')+net+'</div><div class="l">สุทธิ</div></div>'+
+  '</div>';
+}
+
+/* ----- เวลาตอบเฉลี่ย ต่อช่องทาง (first_seen_at -> answered_at, เฉพาะเวลาทำการ) ----- */
+function paintResponse(rows){
+  var g={};
+  rows.forEach(function(r){
+    var fs=Date.parse(r.first_seen_at)||0, an=Date.parse(r.answered_at)||0;
+    if(!fs||!an||an<fs) return;            // เคสเก่าที่ไม่มี answered_at จะถูกข้าม
+    var mins=workingMinutes(fs, an);
+    var k=chanKey(r.channel);
+    if(!g[k])g[k]={sum:0,n:0}; g[k].sum+=mins; g[k].n++;
+  });
+  var keys=CHAN_ORDER.filter(function(c){return g[c]});
+  var box=document.getElementById('dResp');
+  if(!keys.length){ box.innerHTML='<div class="dempty">ยังไม่มีเคสที่ตอบแล้วในช่วงนี้ (ระบบเริ่มเก็บเวลาตอบหลังอัปเดต v7)</div>'; return; }
+  var arr=keys.map(function(k){ return {k:k, avg:Math.round(g[k].sum/g[k].n), n:g[k].n}; });
+  var max=arr.reduce(function(m,x){return Math.max(m,x.avg)},0)||1;
+  box.innerHTML=arr.map(function(x){
+    var pct=Math.round(x.avg/max*100);
+    var txt=x.avg<1?'< 1 นาที':fmtDur(x.avg);
+    return '<div class="hrow wide"><div class="hname">'+escHtml(chanLabel(x.k))+' ('+x.n+')</div>'+
+      '<div class="htrack"><div class="hfill" style="width:'+pct+'%;background:'+chanColor(x.k)+'"></div></div>'+
+      '<div class="hval">'+escHtml(txt)+'</div></div>';
+  }).join('');
+}
+
+/* ----- ช่วงเวลาทักเข้า (รายชั่วโมง) ----- */
+function paintHours(rows){
+  var h=new Array(24).fill(0);
+  rows.forEach(function(r){ var t=Date.parse(r.first_seen_at)||0; if(!t)return; h[bkkDate(t).getHours()]++; });
+  var max=h.reduce(function(m,v){return Math.max(m,v)},0);
+  var box=document.getElementById('dHours');
+  if(!max){ box.innerHTML='<div class="dempty">ยังไม่มีข้อมูล</div>'; return; }
+  var H=120;
+  box.innerHTML=h.map(function(v,i){
+    var hpx=v?Math.max(2,Math.round(v/max*H)):0;
+    return '<div class="bcol"><div class="bcount">'+(v||'')+'</div>'+
+      '<div class="bstack"><div class="bseg" style="height:'+hpx+'px;background:var(--accent)" title="'+i+':00 — '+v+' เคส"></div></div>'+
+      '<div class="blabel">'+((i%3===0)?i:'')+'</div></div>';
+  }).join('');
+}
+
+/* ---------- actions ---------- */
+function saveNew(){
+  var obj={ channel:val('fChannel'), customer:val('fName'), phone:val('fPhone'),
+            assignee:val('fAssignee')||ME, zone:val('fZone'),
+            product:document.getElementById('fProduct').value, note:val('fNote') };
+  if(!obj.customer && !obj.phone){ alert('ใส่ชื่อหรือเบอร์อย่างน้อยอย่างหนึ่ง'); return; }
+  var sb=document.getElementById('fSave'); if(sb.disabled) return; sb.disabled=true; sb.textContent='กำลังบันทึก…';   // กันกดซ้ำ = เคสซ้ำ
+  var done=function(){ sb.disabled=false; sb.textContent='บันทึกเคส'; };
+  google.script.run.withSuccessHandler(function(){
+    done();
+    ['fName','fPhone','fAssignee','fZone','fNote'].forEach(function(id){document.getElementById(id).value=''});
+    document.getElementById('fProduct').value='';
+    document.querySelector('.add').open=false; load();
+  }).withFailureHandler(function(e){ done(); srvFail(e); }).addCase(obj, PASS);
+}
+// เคลียร์ธง "ข้อความใหม่" ของลูกค้ารายนี้บนหน้าจอให้ครบทุกเคส + จดเป็น pending
+// ต้องทำให้ครบเหมือนฝั่ง backend (clearUnreadByContact_) ไม่งั้นข้อมูลที่โหลดมาจะพาธงเก่ากลับมาอีก
+function ackUnreadLocal(caseKey){
+  var r=findRow(caseKey); if(!r) return [];
+  var ck=(r.contact_key||'').toString().trim()||r.case_key, dones=[];
+  ROWS.forEach(function(x){
+    var xk=(x.contact_key||'').toString().trim()||x.case_key;
+    if(xk!==ck || !x.unread_at) return;
+    dones.push(pendStart(x.case_key, {unread_at:''}));
+    x.unread_at='';
+  });
+  return dones;
+}
+// ยิงคำสั่งไป backend พร้อมปลดล็อก pending ทุกตัวเมื่อเสร็จ/ล้ม
+function runWithPending(dones, fn){
+  var fin=function(){ dones.forEach(function(f){ f(); }); };
+  fn(function(){ fin(); loadSoon(); }, function(e){ fin(); srvFail(e); loadSoon(); });
+}
+function answer(key){
+  var dones=ackUnreadLocal(key);          // กดตอบแล้ว = รับรู้ข้อความใหม่ของลูกค้ารายนี้หมดแล้ว (ตรงกับ markAnswered)
+  dones.push(pendStart(key, {status:'answered'}));
+  var r=findRow(key); if(r) r.status='answered';
+  render();
+  runWithPending(dones, function(ok, fail){
+    google.script.run.withSuccessHandler(ok).withFailureHandler(fail).markAnswered(key, ME, PASS);
+  });
+}
+/* ---------- เลือกหลายการ์ดแล้วกดตอบแล้วทีเดียว (v25) ---------- */
+function toggleSelect(ck, on){ if(on) SELECTED[ck]=1; else delete SELECTED[ck]; render(); }
+function selectAllVisible(){
+  var all=Object.keys(SELECTABLE).every(function(k){ return SELECTED[k]; });
+  SELECTED={};
+  if(!all) Object.keys(SELECTABLE).forEach(function(k){ SELECTED[k]=1; });
+  render();
+}
+function clearSelection(){ SELECTED={}; render(); }
+function updateBulkBar(){
+  var n=Object.keys(SELECTED).length, total=Object.keys(SELECTABLE).length;
+  document.getElementById('bulkBar').classList.toggle('hidden', !n);
+  document.getElementById('opsView').classList.toggle('bulkon', !!n);
+  document.getElementById('bulkCnt').textContent='เลือก '+n+' ราย';
+  document.getElementById('bulkAll').textContent=(n>=total)?'ไม่เลือกทั้งหมด':('เลือกทั้งหมด ('+total+')');
+}
+// ทำกับทุกการ์ดที่ติ๊ก — การ์ดละ 1 เคสเหมือนกดปุ่มบนการ์ด (เคสเปิดที่รอนานสุด = x.active)
+// apply(r) คืน dones ของเคสนั้น (หรือ null = ข้าม) · server = ชื่อฟังก์ชัน bulk ฝั่ง Code.gs
+function bulkRun(apply, server){
+  var built=buildContacts(), keys=[], dones=[];
+  Object.keys(SELECTED).forEach(function(ck){
+    var c=built.map[ck]; if(!c) return;
+    var r=pickActive(c.cases); if(!r || r.status!=='open') return;
+    var d=apply(r); if(!d) return;
+    keys.push(r.case_key);
+    dones=dones.concat(d);
+  });
+  SELECTED={};
+  render();
+  if(!keys.length) return;
+  runWithPending(dones, function(ok, fail){
+    google.script.run.withSuccessHandler(function(res){
+      ok();
+      if(res && res.failed && res.failed.length) alert('บันทึกไม่สำเร็จ '+res.failed.length+' จาก '+keys.length+' เคส — กระดานจะโหลดสถานะจริงให้ใหม่ ลองกดเคสที่เหลืออีกครั้ง');
+    }).withFailureHandler(fail)[server](keys, ME, PASS);
+  });
+}
+function bulkAnswer(){
+  bulkRun(function(r){
+    var d=ackUnreadLocal(r.case_key);
+    d.push(pendStart(r.case_key, {status:'answered'}));
+    r.status='answered';
+    return d;
+  }, 'markAnsweredBulk');
+}
+// รับเรื่อง = เพิ่มตัวเองเป็นผู้รับผิดชอบ (เหมือนปุ่ม "🙋 รับเคส") — การ์ดที่เป็นของเราอยู่แล้วข้าม
+function bulkClaim(){
+  bulkRun(function(r){
+    if(isMine(r)) return null;
+    var d=[pendStart(r.case_key, {assignee:addLocal(r.assignee, ME)})];
+    r.assignee=addLocal(r.assignee, ME);
+    return d;
+  }, 'addAssigneeBulk');
+}
+// ปุ่ม "✓ รับทราบ" — การ์ดที่ไม่มีเคสเปิดแต่มีข้อความใหม่ค้าง (เคลียร์ธงอย่างเดียว ไม่แตะสถานะ/สถิติ SLA)
+function ackCase(key){
+  var dones=ackUnreadLocal(key);
+  if(!dones.length){ loadSoon(); return; }
+  render();
+  runWithPending(dones, function(ok, fail){
+    google.script.run.withSuccessHandler(ok).withFailureHandler(fail).ackUnread(key, PASS);
+  });
+}
+function reopen(key){
+  var dones=[pendStart(key, {status:'open', unread_at:''})];
+  var r=findRow(key); if(r){ r.status='open'; r.unread_at=''; }
+  render();
+  runWithPending(dones, function(ok, fail){
+    google.script.run.withSuccessHandler(ok).withFailureHandler(fail).reopenCase(key, PASS);
+  });
+}
+// รับเคส (claim) — เพิ่มตัวเองเข้าไปในผู้รับผิดชอบ (ไม่เตะคนอื่นออก)
+function claim(key){
+  var r=findRow(key); if(!r) return;
+  var dones=[pendStart(key, {assignee:addLocal(r.assignee, ME)})];
+  r.assignee=addLocal(r.assignee, ME); render();   // optimistic
+  runWithPending(dones, function(ok, fail){
+    google.script.run.withSuccessHandler(ok).withFailureHandler(fail).addAssignee(key, ME, PASS);
+  });
+}
+// ปล่อยเคส (release) — เอาเฉพาะตัวเองออก (คนอื่นยังอยู่)
+function release(key){
+  var r=findRow(key); if(!r) return;
+  var dones=[pendStart(key, {assignee:removeLocal(r.assignee, ME)})];
+  r.assignee=removeLocal(r.assignee, ME); render();   // optimistic
+  runWithPending(dones, function(ok, fail){
+    google.script.run.withSuccessHandler(ok).withFailureHandler(fail).removeAssignee(key, ME, PASS);
+  });
+}
+
+/* ---------- modal ---------- */
+// แสดงชิปผู้รับผิดชอบทั้งหมดของเคสที่เปิดอยู่ (แต่ละชิปมีปุ่ม × เอาออก)
+function renderAssigneeChips(){
+  var key=document.getElementById('mKey').value;
+  var r=findRow(key); var arr=r?assigneesOf(r):[];
+  var box=document.getElementById('mAssignees');
+  if(!arr.length){ box.innerHTML='<span class="muted">— ยังไม่มีคนรับ —</span>'; return; }
+  var me=ME.toLowerCase();
+  box.innerHTML=arr.map(function(n){
+    var mine=n.toLowerCase()===me;
+    return '<span class="achip'+(mine?' mine':'')+'">👤 '+escHtml(n)+
+           '<button title="เอาออก" onclick="removeAssigneeModal(\''+esc(n)+'\')">×</button></span>';
+  }).join('');
+}
+function openCase(key){
+  var r=findRow(key); if(!r) return;
+  CUR_CONTACT=(r.contact_key||'').toString().trim()||r.case_key;
+  document.getElementById('mKey').value=key;
+  document.getElementById('mTitle').textContent=(r.customer||r.phone||(isGroupContact(r)?'กลุ่ม LINE':'เคส'))+' · '+(r.channel||'')+(r.page?(' · '+r.page):'')+(isGroupContact(r)?' 👥':'');
+  document.getElementById('mName').value=r.customer||'';
+  document.getElementById('mPhone').value=r.phone||'';
+  document.getElementById('mZone').value=r.zone||'';
+  document.getElementById('mProduct').value=r.product||'';
+  document.getElementById('mAssigneeInput').value='';
+  renderAssigneeChips();
+  document.getElementById('mNote').value=r.note||'';
+  var tw=document.getElementById('mTextWrap');
+  if(r.last_text){ document.getElementById('mText').textContent=r.last_text; tw.classList.remove('hidden'); } else tw.classList.add('hidden');
+  var box=document.getElementById('mSizes'); box.innerHTML='';
+  var arr=parseSizes(r.sizes);
+  if(arr.length) arr.forEach(function(z){ addSizeRow(z.label,z.w,z.h,z.t); }); else addSizeRow();
+  updateTotals();
+  document.getElementById('mErr').textContent='';
+  renderCaseTabs(CUR_CONTACT, key);
+  document.getElementById('modal').classList.remove('hidden');
+}
+// เปิดจาก card -> เลือกเคสที่ควรโชว์ (เปิด+ค้างนานสุด ไม่งั้นล่าสุด)
+function openContact(contactKey){
+  var built=buildContacts(); var c=built.map[contactKey]; if(!c) return;
+  openCase(pickActive(c.cases).case_key);
+}
+// แถบ sub-tab ของลูกค้ารายนี้ (แต่ละงาน) + ปุ่มเพิ่มงานใหม่
+function renderCaseTabs(contactKey, activeKey){
+  var built=buildContacts(); var c=built.map[contactKey];
+  var box=document.getElementById('mTabs');
+  if(!c){ box.innerHTML=''; return; }
+  var cs=c.cases.slice().sort(function(a,b){return (Date.parse(a.first_seen_at)||0)-(Date.parse(b.first_seen_at)||0)});
+  var html=cs.map(function(r,idx){
+    var dot=r.status==='open'?'🟠':(r.status==='won'?'💰':(r.status==='lost'?'✖':'✅'));
+    var label=r.product||('งาน '+(idx+1));
+    return '<button class="ctab'+(r.case_key===activeKey?' on':'')+'" onclick="openCase(\''+esc(r.case_key)+'\')">'+dot+' '+escHtml(label)+'</button>';
+  }).join('');
+  html+='<button class="ctab add" onclick="splitCase()">+ งานใหม่</button>';
+  box.innerHTML=html;
+}
+// เพิ่มผู้รับผิดชอบจากช่องพิมพ์ในโมดัล
+function addAssigneeModal(){
+  var name=val('mAssigneeInput'); if(!name) return;
+  document.getElementById('mAssigneeInput').value='';
+  var key=document.getElementById('mKey').value;
+  var r=findRow(key); if(!r) return;
+  var dones=[pendStart(key, {assignee:addLocal(r.assignee, name)})];
+  r.assignee=addLocal(r.assignee, name);   // optimistic
+  renderAssigneeChips(); render();
+  runWithPending(dones, function(ok, fail){
+    google.script.run.withSuccessHandler(ok).withFailureHandler(fail).addAssignee(key, name, PASS);
+  });
+}
+// ปุ่มลัด "รับเป็นของฉัน" ในโมดัล
+function addMeModal(){ document.getElementById('mAssigneeInput').value=ME; addAssigneeModal(); }
+// เอาผู้รับผิดชอบคนหนึ่งออก (จากปุ่ม × บนชิป)
+function removeAssigneeModal(name){
+  var key=document.getElementById('mKey').value;
+  var r=findRow(key); if(!r) return;
+  var dones=[pendStart(key, {assignee:removeLocal(r.assignee, name)})];
+  r.assignee=removeLocal(r.assignee, name);   // optimistic
+  renderAssigneeChips(); render();
+  runWithPending(dones, function(ok, fail){
+    google.script.run.withSuccessHandler(ok).withFailureHandler(fail).removeAssignee(key, name, PASS);
+  });
+}
+// ลบเคสนี้
+function removeCase(){
+  var key=document.getElementById('mKey').value, contactKey=CUR_CONTACT;
+  if(!confirm('ลบเคสนี้ถาวร? กู้คืนไม่ได้นะครับ')) return;
+  google.script.run.withSuccessHandler(function(){
+    google.script.run.withSuccessHandler(function(data){
+      applyData(data);
+      var built=buildContacts();
+      if(built.map[contactKey] && built.map[contactKey].cases.length) openContact(contactKey);
+      else closeModal();
+    }).listCases(PASS);
+  }).withFailureHandler(srvFail).deleteCase(key, PASS);
+}
+function addSizeRow(label,w,h,t){
+  var box=document.getElementById('mSizes');
+  var div=document.createElement('div'); div.className='sitem';
+  div.innerHTML=
+    '<div class="r1">'+
+      '<input class="slabel" placeholder="จุด/ห้อง เช่น ห้องนอน" value="'+attr(label)+'" oninput="updateTotals()">'+
+      '<button class="del" onclick="this.parentNode.parentNode.remove();updateTotals()">×</button>'+
+    '</div>'+
+    '<div class="r2">'+
+      '<input class="dim" type="number" inputmode="numeric" placeholder="กว้าง" value="'+attr(w)+'" oninput="updateTotals()">'+
+      '<span class="x">×</span>'+
+      '<input class="dim" type="number" inputmode="numeric" placeholder="สูง" value="'+attr(h)+'" oninput="updateTotals()">'+
+      '<input list="styleOpts" placeholder="รูปแบบ" value="'+attr(t)+'">'+
+    '</div>';
+  box.appendChild(div);
+}
+function collectSizes(){
+  var out=[];
+  document.querySelectorAll('#mSizes .sitem').forEach(function(item){
+    var i=item.querySelectorAll('input');
+    var label=i[0].value.trim(), w=i[1].value.trim(), h=i[2].value.trim(), t=i[3].value.trim();
+    if(label||w||h||t) out.push({label:label, w:w, h:h, t:t});
+  });
+  return out;
+}
+function updateTotals(){
+  var t=computeTotals(collectSizes());
+  document.getElementById('mTotals').textContent='รวม '+t.pieces+' ช่อง · '+t.sqm.toFixed(2)+' ตร.ม.';
+}
+function buildPatch(extra){
+  var sz=collectSizes(), t=computeTotals(sz);
+  var p={ customer:val('mName'), phone:val('mPhone'), zone:val('mZone'),
+          product:document.getElementById('mProduct').value,
+          note:val('mNote'), sizes:JSON.stringify(sz), total_sqm:t.sqm.toFixed(2) };
+  if(extra) for(var k in extra) p[k]=extra[k];
+  return p;
+}
+// บันทึกแก้ไข / เปลี่ยนสถานะจากโมดัล — จดเป็น pending ด้วย กันคำตอบเก่าจาก load ทับค่าที่เพิ่งกด (v24)
+// หมายเหตุ: updateCase ฝั่ง backend เคลียร์ unread_at "เฉพาะแถวนี้" จึงเคลียร์บนจอแค่แถวเดียวให้ตรงกัน
+function saveCaseFromModal(patch){
+  var key=document.getElementById('mKey').value;
+  var local={}; for(var k in patch) local[k]=patch[k];
+  local.unread_at='';
+  var dones=[pendStart(key, local)];
+  var r=findRow(key); if(r) for(var k2 in local) r[k2]=local[k2];
+  closeModal(); render();
+  runWithPending(dones, function(ok, fail){
+    google.script.run.withSuccessHandler(ok).withFailureHandler(fail).updateCase(key, patch, PASS);
+  });
+}
+function saveEdit(){ saveCaseFromModal(buildPatch()); }
+function setStatusFromModal(status){ saveCaseFromModal(buildPatch({ status:status })); }
+function closeModal(){ document.getElementById('modal').classList.add('hidden'); }
+
+// แยกเป็นเคสใหม่ของลูกค้าเดิม (คนละเรื่อง)
+function splitCase(){
+  var key=document.getElementById('mKey').value;
+  if(!confirm('แยกเป็นเคสใหม่ของลูกค้าคนเดิม?\nชื่อ/เบอร์จะ copy มาให้ แต่โน้ต/ขนาด/สถานะ เริ่มใหม่')) return;
+  google.script.run.withSuccessHandler(function(res){
+    closeModal();
+    if(res && res.ok){
+      google.script.run.withSuccessHandler(function(data){
+        applyData(data);
+        openCase(res.case_key);   // เปิดเคสใหม่ให้กรอกต่อทันที
+      }).listCases(PASS);
+    } else { load(); }
+  }).newCaseFromContact(key, PASS);
+}
+
+/* ---------- loops ---------- */
+// ไม่อยู่บนจอ = ไม่เช็กเคสใหม่ (ประหยัดโควตา) เว้นแต่เปิดเสียงเตือนไว้ · โหมดช้า (ยังไม่แชร์ชีต) เช็กห่างขึ้น
+function tick(){ if(LOADING||!(shown()||SOUND_ENABLED)) return; if(Date.now()<SLOW_UNTIL&&Date.now()-LAST_LOAD<120000) return; load(); }
+function startLoops(){ setInterval(function(){ if(CONF&&shown()) render(); }, 10000); setInterval(tick, 45000); }
+
+/* ---------- utils ---------- */
+function srvFail(e){ alert('บันทึกไม่สำเร็จ: ' + (e && e.message ? e.message : e) + '\n\nกระดานจะโหลดสถานะจริงให้ใหม่ ลองกดอีกครั้ง'); }
+function val(id){ return document.getElementById(id).value.trim(); }
+function findRow(key){ return ROWS.find(function(x){return x.case_key===key}); }
+// escape ค่าที่จะฝังเป็น JS string ใน onclick="fn('...')" — ต้อง escape ทั้งชั้น JS (\ ')
+// และชั้น HTML attribute (& < > ") ไม่งั้นชื่อที่มีอักขระพวกนี้ทำ markup พัง/ฉีดสคริปต์ได้
+function esc(s){ return escHtml(String(s).replace(/\\/g,'\\\\').replace(/'/g,"\\'")); }
+function attr(s){ return (s===undefined||s===null)?'':escHtml(String(s)); }
+function escHtml(s){ return String(s).replace(/[&<>"]/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]}); }
+</script>
+</body>
+</html>
