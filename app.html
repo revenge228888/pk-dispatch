@@ -2018,7 +2018,7 @@ async function call(body, opts){
   // [ERRWATCH] เครื่องออฟไลน์ก่อนส่ง = ไม่ส่งเลย → บอกได้ชัดว่า "ยังไม่ได้บันทึก"
   if (navigator.onLine === false) {
     const om = _pkNetFail_(body.action, 'offline', 'none', !_retrySafe, 0);
-    toast(om); const oe = new Error(om); oe.name = 'OfflineError'; oe.pkKind = 'offline'; throw oe;
+    if (!opts.quietNet) toast(om); const oe = new Error(om); oe.name = 'OfflineError'; oe.pkKind = 'offline'; throw oe;
   }
   let data = null, _lastErr = null;
   const _c0 = Date.now();
@@ -2030,7 +2030,7 @@ async function call(body, opts){
     const _k = pkNetKind_(_lastErr);
     const _via = _lastErr.pkVia || (Date.now() < _pkGasDirectUntil ? 'direct' : 'worker');
     const _m = _pkNetFail_(body.action, _k, _via, !_retrySafe, Date.now() - _c0);
-    toast('❌ ' + _m);
+    if (!opts.quietNet) toast('❌ ' + _m);   // quietNet = ผู้เรียกตรวจผลเองต่อ (คิวบันทึกฝ่ายผลิต [NOBOUNCE])
     const _ne = new Error(_m); _ne.name = _lastErr.name; _ne.pkKind = _k; _ne.cause = _lastErr;
     throw _ne;
   }
@@ -12713,7 +12713,7 @@ function ptSet(woId, patch){
   Object.assign(j, patch); ptSetView(_ptView);
   // [EQUIPONCE 14 ธ.ค. 2026] เดิมยิง pk_equipIssueForWO ซ้อนกับ pk_prodSetTrack (ซึ่งหักอุปกรณ์ให้เองแล้ว — safety net ใน GAS)
   //  → แย่ง ScriptLock รอเฉลี่ย 17 วิ สำเร็จ 38% ขึ้น "ระบบกำลังประมวลผล" หลอก + ทำให้คำสั่งอื่นช้า (ACTTIME) · ตอนนี้ใช้ r.equip จากคำตอบเดียว
-  prdSave_(Object.assign({woId:woId}, patch, {action:'pk_prodSetTrack'})).then(function(r){   // action ท้ายสุดเสมอ (กัน patch.action ทับ) · เข้าคิว กดเร็วหลายใบไม่ชน lock
+  prdSave_(Object.assign({woId:woId}, patch, {action:'pk_prodSetTrack'}), prdChk_(woId, patch, prev)).then(function(r){   // action ท้ายสุดเสมอ (กัน patch.action ทับ) · เข้าคิว กดเร็วหลายใบไม่ชน lock
     if(!(r&&r.ok)){ Object.assign(j,prev); ptSetView(_ptView); toast((r&&r.error)||'บันทึกไม่สำเร็จ'); return; }
     if(r.equip) ptEquipToast_(r.equip);
   }).catch(function(e){ Object.assign(j,prev); ptSetView(_ptView); toast('บันทึกไม่สำเร็จ: '+(e&&e.message||e)); });
@@ -12746,8 +12746,8 @@ function ptBatchDone(){
   var snap={};
   ids.forEach(function(id){ var j=_ptJobs.find(function(x){return x.woId===id;}); if(j){ snap[id]={prodStatus:j.prodStatus,doneDate:j.doneDate}; j.prodStatus='ผลิตเสร็จแล้ว'; j.doneDate=d; } });
   _ptSel={}; ptSetView(_ptView);
-  call({action:'pk_prodBatchSetTrack',woIds:ids,prodStatus:'ผลิตเสร็จแล้ว',doneDate:d}).then(function(r){
-    if(r&&r.followClosed){ try{ window.fbRefresh && window.fbRefresh(); }catch(e){} }   // 💬 [FBPROD] server ปิดเรื่องในกล่องแล้ว → ดึงกล่องใหม่ทันที
+  var want={}; Object.keys(snap).forEach(function(id){ want[id]={prodStatus:'ผลิตเสร็จแล้ว',doneDate:d}; });
+  prdSave_({action:'pk_prodBatchSetTrack',woIds:ids,prodStatus:'ผลิตเสร็จแล้ว',doneDate:d}, {want:want, prev:snap}).then(function(r){   // [NOBOUNCE] เข้าคิวเดียวกัน (ปิดเรื่องในกล่องทำใน prdSave_ แล้ว)
     if(r&&r.ok){
       var m='จบงานแล้ว '+(r.count||ids.length)+' งาน';
       if(r.equipIssuedCount) m+=' · 📦 หักอุปกรณ์ให้ '+r.equipIssuedCount+' ใบที่ยังไม่เคยหัก';
@@ -13253,17 +13253,97 @@ function prdCard_(j, col, today){
 // คิวบันทึก: ส่งทีละคำสั่งตามลำดับที่กด (เดิมยิงพร้อมกัน → server ติด lock ตอบ "กำลังประมวลผล" → รายการเด้งกลับ)
 //  server ปฏิเสธเพราะ lock = ยังไม่ได้เขียน จึงลองซ้ำได้ปลอดภัย · ปัญหาอื่น (สิทธิ์/เน็ต) ส่งคืนผู้เรียกตามเดิม
 let _prdSaveChain=Promise.resolve(), _prdSavePending=0, _prdSaveSeq=0;
-var PRD_BUSY_RETRY=[1500,3000,5000];
-async function prdSaveTry_(body){
+var PRD_BUSY_RETRY=[1500,3000,5000,8000,12000];
+// [NOBOUNCE 26 ธ.ค. 2026] เน็ตขาด/จอดับระหว่างรอคำตอบ ≠ ไม่ได้บันทึก (ของจริง 19 ใน 21 ครั้งบันทึกเข้าแล้ว แต่จอย้อนสถานะเอง)
+//  → คงจอไว้ แล้วอ่านค่าจริงมาเทียบก่อน: เข้าแล้ว = จบ · ยังไม่เข้า = ส่งใหม่ (คำสั่งพวกนี้ส่งซ้ำได้ ผลเท่าเดิม) · มีคนอื่นแก้ไปแล้ว = ไม่ทับ
+//  ส่งใหม่เองเฉพาะที่เพิ่งกดไม่เกิน 2 นาที (จอดับไปนานแล้วค่อยตื่น = ให้คนกดเอง กันของเก่าไปทับ)
+//  chk = { want:{woId:{ช่อง:ค่าใหม่}}, prev:{woId:{ช่อง:ค่าเดิม}} } หรือ { woId, field, marks:{key:true/false} } · ไม่ส่ง chk = พฤติกรรมเดิม
+var PRD_CHK_WAIT=[2500,5000,8000], PRD_RESEND_MS=120000, PRD_CHK_MAXFAIL=40;
+function prdVerdict_(chk, map){
+  var eq=function(a,b){ var f=function(v){ return (v===undefined||v===null||v===false)?'':String(v); }; return f(a)===f(b); };
+  if(chk.marks){
+    var j=map[chk.woId]; if(!j) return 'changed';
+    var s={}; try{ JSON.parse(j[chk.field]||'[]').forEach(function(k){ s[k]=1; }); }catch(e){}
+    return Object.keys(chk.marks).every(function(k){ return !!s[k]===!!chk.marks[k]; })?'saved':'unsaved';
+  }
+  var out='saved';
+  Object.keys(chk.want).forEach(function(id){
+    var x=map[id]; if(!x){ out='changed'; return; }
+    Object.keys(chk.want[id]).forEach(function(f){
+      if(eq(x[f],chk.want[id][f])) return;
+      if(!eq(x[f],(chk.prev[id]||{})[f])) out='changed'; else if(out==='saved') out='unsaved';
+    });
+  });
+  return out;
+}
+async function prdReadNow_(ids){
+  var get=async function(full){
+    try{ var d=await _pkFastPost_('/prod-track', full?{}:{ recent:1 }); if(d&&d.ok&&Array.isArray(d.jobs)) return d; }catch(e){}
+    return await call({action:'pk_prodTrackList'},{quietNet:true});
+  };
+  var toMap=function(d){ var m={}; (d.jobs||[]).forEach(function(j){ m[j.woId]=j; }); return m; };
+  var r=await get(false); if(!(r&&r.ok)) return { error:String((r&&r.error)||'') };
+  var map=toMap(r);
+  if(ids.some(function(id){ return !map[id]; })){ r=await get(true); if(!(r&&r.ok)) return { error:String((r&&r.error)||'') }; map=toMap(r); }   // ใบที่จบเกิน 7 วันไม่อยู่ในชุดย่อ
+  return { map:map };
+}
+function prdNetPill_(on){
+  try{
+    var p=document.getElementById('prdNetPill');
+    if(!on){ if(p) p.remove(); return; }
+    if(p) return;
+    p=document.createElement('div'); p.id='prdNetPill';
+    p.style.cssText='position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:10050;background:#7a4a00;color:#fff;padding:9px 16px;border-radius:20px;font-size:14px;font-weight:700;box-shadow:0 3px 12px rgba(0,0,0,.3);max-width:92vw;text-align:center;';
+    p.textContent='⏳ เน็ตสะดุด — กำลังตรวจว่าบันทึกเข้าหรือยัง อย่าเพิ่งปิดหน้านี้';
+    document.body.appendChild(p);
+  }catch(e){}
+}
+async function prdConfirm_(chk){
+  var ids=chk.marks?[chk.woId]:Object.keys(chk.want), miss=0, fail=0, v='', map=null;
+  while(miss<PRD_CHK_WAIT.length){
+    await new Promise(function(res){ setTimeout(res, PRD_CHK_WAIT[miss]); });   // GAS อาจยังเขียนไม่จบ → ดูซ้ำก่อนสรุปว่าไม่เข้า
+    var r; try{ r=await prdReadNow_(ids); }catch(e){ r={}; }
+    if(!r.map){ fail++; if(fail>=PRD_CHK_MAXFAIL || /session|login/i.test(r.error||'')) return { v:'unknown' }; continue; }
+    map=r.map; v=prdVerdict_(chk, map);
+    if(v==='saved') break;
+    miss++;
+  }
+  return { v:v, map:map };
+}
+// มีคนอื่นแก้ไปแล้ว → เอาค่าจริงขึ้นจอ (รอให้คิวบันทึกว่างก่อน ไม่ทับของที่เพิ่งกด)
+function prdResync_(chk, map){
+  setTimeout(function(){
+    if(_prdSavePending>0 || Object.keys(_prdQcQ).length || Object.keys(_prdMeshQ).length) return;
+    (chk.marks?[chk.woId]:Object.keys(chk.want)).forEach(function(id){ if(map[id]) glsEach_(id, function(j){ Object.assign(j, map[id]); }); });
+    glsRerender_();
+    if(document.getElementById('ptBody') && typeof ptSetView==='function') ptSetView(_ptView);
+  }, 300);
+}
+async function prdSaveTry_(body, chk){
+  var resent=0;
   for(var n=0;;n++){
-    var r=await call(Object.assign({},body));
+    var r, cut=false, t0=Date.now();
+    if(chk){
+      try{ r=await call(Object.assign({},body),{quietNet:true}); cut=!!(r && r.ok===false && /อาจบันทึกไปแล้ว/.test(String(r.error||''))); }
+      catch(e){ if(!e || !e.pkKind) throw e; cut=true; }
+      if(cut){
+        prdNetPill_(true);
+        var c; try{ c=await prdConfirm_(chk); } finally{ prdNetPill_(false); }
+        if(c.v==='saved'){ var x=chk.marks?{}:(c.map[Object.keys(chk.want)[0]]||{}); return { ok:true, recovered:true, woId:body.woId, prodStatus:x.prodStatus, glassStatus:x.glassStatus, doneDate:x.doneDate, qcBy:x.qcBy }; }
+        if(c.v==='unsaved' && resent<2 && Date.now()-t0<PRD_RESEND_MS){ resent++; n--; continue; }
+        if(c.v==='changed'){ prdResync_(chk, c.map); return { ok:false, error:'มีคนอื่นเปลี่ยนสถานะใบนี้ไปแล้ว — แสดงค่าล่าสุดให้' }; }
+        return { ok:false, error:c.v==='unsaved'?'📶 เน็ตขาดตอนส่ง — ยังไม่ได้บันทึก กดใหม่อีกครั้ง':'📶 ต่อเน็ตไม่ได้ ยังไม่แน่ใจว่าบันทึกหรือยัง — รีเฟรชดูก่อนกดซ้ำ' };
+      }
+    } else r=await call(Object.assign({},body));
     if(!(r && r.ok===false && /กำลังประมวลผล/.test(String(r.error||''))) || n>=PRD_BUSY_RETRY.length) return r;
     await new Promise(function(res){ setTimeout(res, PRD_BUSY_RETRY[n]); });
   }
 }
-function prdSave_(body){
+function prdKv_(k,v){ var o={}; o[k]=v; return o; }
+function prdChk_(woId, want, prev){ return { want:prdKv_(woId,want), prev:prdKv_(woId,prev) }; }
+function prdSave_(body, chk){
   _prdSavePending++; _prdSaveSeq++;
-  var run=_prdSaveChain.then(function(){ return prdSaveTry_(body); }).then(function(r){ if(r&&r.followClosed){ try{ window.fbRefresh && window.fbRefresh(); }catch(e){} } return r; });   // 💬 [FBPROD] server ปิดเรื่องในกล่องแล้ว → ดึงกล่องใหม่ทันที
+  var run=_prdSaveChain.then(function(){ return prdSaveTry_(body, chk); }).then(function(r){ if(r&&r.followClosed){ try{ window.fbRefresh && window.fbRefresh(); }catch(e){} } return r; });   // 💬 [FBPROD] server ปิดเรื่องในกล่องแล้ว → ดึงกล่องใหม่ทันที
   var done=function(){ _prdSavePending--; _prdSaveSeq++; };
   _prdSaveChain=run.then(done, done);
   return run;
@@ -13277,7 +13357,7 @@ function prdDeptSet(woId, st){
   if(st==='working' && k>=PT_STEPS.indexOf('จัดอุปกรณ์แล้ว') && k<PT_STEPS.indexOf('กำลังผลิต')) j.prodStatus='กำลังผลิต';
   prdRender();
   var undo=function(msg){ var x=prdJob_(woId); if(x && x[col]===st){ x[col]=prev.st; x.prodStatus=prev.ps; prdRender(); } toast(msg); };
-  prdSave_({action:'pk_prodDeptSet', woId:woId, dept:d, status:st}).then(function(r){
+  prdSave_({action:'pk_prodDeptSet', woId:woId, dept:d, status:st}, prdChk_(woId, prdKv_(col,st), prdKv_(col,prev.st))).then(function(r){
     if(!(r&&r.ok)) undo((r&&r.error)||'บันทึกไม่สำเร็จ'); else if(r.prodStatus){ var x=prdJob_(woId); if(x) x.prodStatus=r.prodStatus; }
   }).catch(function(e){ undo('บันทึกไม่สำเร็จ: '+(e&&e.message||e)); });
 }
@@ -13292,7 +13372,7 @@ function prdQcDone(woId){
   j.prodStatus='ผลิตเสร็จแล้ว'; j.doneDate=j.doneDate||pkTodayStr_(); j.railStatus='done'; j.meshStatus='done'; _prdQc=null;
   prdRender();
   var undo=function(msg2){ var x=prdJob_(woId); if(x){ x.prodStatus=prev.ps; x.doneDate=prev.dd; x.railStatus=prev.r; x.meshStatus=prev.m; x.qcBy=prev.q; prdRender(); } toast(msg2); };
-  prdSave_({action:'pk_prodQcDone', woId:woId}).then(function(r){
+  prdSave_({action:'pk_prodQcDone', woId:woId}, prdChk_(woId, {prodStatus:'ผลิตเสร็จแล้ว'}, {prodStatus:prev.ps})).then(function(r){
     if(r&&r.ok){ var x=prdJob_(woId); if(x){ if(r.qcBy) x.qcBy=r.qcBy; if(r.doneDate) x.doneDate=r.doneDate; } toast('✅ จบงานผลิต '+woId+' แล้ว'); prdRender(); }
     else undo((r&&r.error)||'บันทึกไม่สำเร็จ');
   }).catch(function(e){ undo('บันทึกไม่สำเร็จ: '+(e&&e.message||e)); });
@@ -13331,7 +13411,7 @@ function prdMeshFlush_(){
       var j=prdJob_(woId); if(j){ var s=prdMeshChecks_(j); marks.forEach(function(m){ var k=m.step+':'+m.setNo; if(m.done) delete s[k]; else s[k]=1; }); j.meshChecks=JSON.stringify(Object.keys(s)); prdRender(); }
       toast(msg);
     };
-    prdSave_({action:'pk_prodMeshMark', woId:woId, marks:marks}).then(function(r){ if(!(r&&r.ok)) fail((r&&r.error)||'บันทึกไม่สำเร็จ'); })
+    prdSave_({action:'pk_prodMeshMark', woId:woId, marks:marks}, {woId:woId, field:'meshChecks', marks:q[woId]}).then(function(r){ if(!(r&&r.ok)) fail((r&&r.error)||'บันทึกไม่สำเร็จ'); })
       .catch(function(e){ fail('บันทึกไม่สำเร็จ: '+(e&&e.message||e)); });
   });
 }
@@ -14081,7 +14161,7 @@ function prdQcFlush_(){
       var j=prdJob_(woId); if(j){ var s=prdQcDoneSet_(j); marks.forEach(function(m){ if(m.done) delete s[m.setNo]; else s[m.setNo]=1; }); j.qcSets=JSON.stringify(Object.keys(s).map(Number).sort(function(a,b){ return a-b; })); prdRender(); }
       toast(msg);
     };
-    prdSave_({action:'pk_prodQcMark', woId:woId, marks:marks}).then(function(r){ if(!(r&&r.ok)) fail((r&&r.error)||'บันทึกไม่สำเร็จ'); })
+    prdSave_({action:'pk_prodQcMark', woId:woId, marks:marks}, {woId:woId, field:'qcSets', marks:q[woId]}).then(function(r){ if(!(r&&r.ok)) fail((r&&r.error)||'บันทึกไม่สำเร็จ'); })
       .catch(function(e){ fail('บันทึกไม่สำเร็จ: '+(e&&e.message||e)); });
   });
 }
@@ -21186,7 +21266,7 @@ function glsSet(woId, st){
   glsEach_(woId, function(j){ j.glassStatus=st; j.prodStatus=ps; j.doneDate=st==='done'?(j.doneDate||pkTodayStr_()):''; });
   glsRerender_();
   const undo=function(msg){ glsEach_(woId, function(j){ j.glassStatus=prev.st; j.prodStatus=prev.ps; j.doneDate=prev.dd; }); glsRerender_(); toast(msg); };
-  prdSave_({ action:'pk_glassSet', woId:woId, status:st }).then(function(r){
+  prdSave_({ action:'pk_glassSet', woId:woId, status:st }, prdChk_(woId, {glassStatus:st}, {glassStatus:prev.st})).then(function(r){
     if(!(r && r.ok)) return undo((r && r.error) || 'บันทึกไม่สำเร็จ');
     glsEach_(woId, function(j){ j.glassStatus=r.glassStatus; j.prodStatus=r.prodStatus; j.doneDate=r.doneDate; });
     if(st==='done') toast('✅ ผลิตกระจกเสร็จ '+woId);
